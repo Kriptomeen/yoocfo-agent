@@ -21,15 +21,17 @@ Every write action (`create_invoice`, `create_payment`, `create_refund`, `recurr
 - `POLICY_DUPLICATE_ACTIVE_ACTION` (`dedup_key` anti-duplicate guard)
 - `POLICY_HITL_APPROVAL_REQUIRED` (server-verified HMAC operator session `X-Operator-Session` + explicit `confirm=true`)
 - `POLICY_REFUND_EXCEEDS_AVAILABLE` (`refund <= paid - already_refunded`)
-- `POLICY_CRITICAL_OBLIGATION_LOCKED` (prevents moving critical payroll/tax obligations past due date)
+- `POLICY_CRITICAL_OBLIGATION_LOCKED` (prevents moving or deleting unpaid critical payroll/tax obligations)
 - `POLICY_RECEIPT_CUSTOMER_REQUIRED` (enforces 54-FZ customer email/phone or tenant fallback when receipts are enabled)
 - `POLICY_UNRECOVERABLE_CANCEL_REASON` (blocks auto-recovery SBP links for `insufficient_funds` declines)
 
 Before executing any MCP write tool, `action_items.execution_status` transitions atomically `queued -> executing` in the database to prevent double-execution on concurrent clicks or retries.
 
-## 4. Multi-Tenant Isolation (IDOR Protection)
+## 4. Multi-Tenant Isolation, SSRF Allowlist & CORS Hardening
 - Every SQL query, memory namespace (`workspace_path`), and mutation route is scoped strictly by `tenant_id`.
-- HMAC operator session tokens (`X-Operator-Session`) bind `operator_name` and `tenant_id`; presenting Tenant A's token against Tenant B's HITL endpoint returns `HTTP 401`.
+- HMAC operator session tokens (`X-Operator-Session`) bind `operator_name` and `tenant_id` fail-closed; presenting Tenant A's token or a wildcard `tid=None` token against Tenant B's HITL endpoint returns `HTTP 401`.
+- Outbound `mcp_url` and `gigachat_base_url` endpoints are validated against strict HTTPS host allowlists (`ALLOWED_MCP_HOSTS`, `ALLOWED_GIGACHAT_HOSTS`) with redirects disabled to prevent SSRF and bearer token exfiltration.
+- CORS restricts origins explicitly (`CORS_ALLOWED_ORIGINS`, `allow_credentials=False`) and never exposes `Access-Control-Allow-Origin: *` with credentials.
 - Cross-tenant resource IDs return `HTTP 404`.
 
 ## 5. Honest MVP vs Production Security Roadmap

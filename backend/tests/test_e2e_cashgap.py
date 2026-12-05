@@ -315,30 +315,27 @@ def test_e2e_full_cash_gap_closure_and_sbp_recovery(tmp_path: Path) -> None:
     assert all(obj["receipt"] is not None for obj in fake_mcp.created_objects)
 
     # 5. Simulate customer payments succeeding and verify receipts via MCP
+    # Closed-loop check: verify-payments MUST upsert realized PaymentCache and close gap
+    # automatically WITHOUT any manual mutation of tenant.opening_balance!
     fake_mcp.mark_paid = True
     verify_res = client.post(f"/api/v1/tenants/{tid}/action-plans/{plan_id}/verify-payments")
     assert verify_res.status_code == 200
     verify_body = verify_res.json()
     assert verify_body["newly_paid_count"] == 2
     assert Decimal(verify_body["recovered_amount"]) > Decimal("90000.00")
+    assert verify_body["updated_forecast_has_gap"] is False
     assert len(verify_body["receipt_statuses"]) == 2
     assert all(st == "succeeded" for st in verify_body["receipt_statuses"].values())
     assert len(verify_body["memory_updates"]) == 2
-
-    # Verify recovered funds appear in cache and improve tenant liquidity
-    with app.state.container.session_factory() as db:
-        tenant_row = db.get(Tenant, tid)
-        assert tenant_row is not None
-        # Add newly paid inflows to opening_balance / succeeded payments to simulate settlement
-        recovered_total = sum(Decimal(o["amount"]) for o in fake_mcp.created_objects)
-        tenant_row.opening_balance = tenant_row.opening_balance + recovered_total
-        db.commit()
 
     f_after = client.get(f"/api/v1/tenants/{tid}/forecast?horizon_days=14").json()
     assert Decimal(f_after["cash_gap_alert"]["min_base_balance"]) > Decimal(
         f_before["cash_gap_alert"]["min_base_balance"]
     )
     assert f_after["cash_gap_alert"]["has_gap"] is False
+
+    an_after = client.get(f"/api/v1/tenants/{tid}/analytics/summary").json()
+    assert Decimal(an_after["rescued_gmv_rub"]) == Decimal(verify_body["recovered_amount"])
 
     # 6. Verify MCP Inspector recorded the full tool trace
     logs = client.get(f"/api/v1/tenants/{tid}/mcp-logs").json()["items"]

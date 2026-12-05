@@ -152,14 +152,22 @@ def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True)
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         errs = exc.errors()
-        first = errs[0] if errs else {}
-        loc = ".".join(str(p) for p in first.get("loc", []))
+        safe_errs = [
+            {
+                "loc": [str(p) for p in e.get("loc", [])],
+                "msg": str(e.get("msg", "")),
+                "type": str(e.get("type", "")),
+            }
+            for e in errs[:5]
+        ]
+        first = safe_errs[0] if safe_errs else {}
+        loc = ".".join(first.get("loc", [])) if isinstance(first.get("loc"), list) else ""
         msg = str(first.get("msg", "Некорректные параметры запроса."))
         body = ApiErrorResponse(
             error=ErrorDetail(
                 code="VALIDATION_ERROR",
                 message=f"{loc}: {msg}" if loc else msg,
-                details={"errors": errs[:5]},
+                details={"errors": safe_errs},
             )
         )
         return JSONResponse(status_code=422, content=body.model_dump())

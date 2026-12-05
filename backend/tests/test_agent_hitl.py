@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -293,4 +293,3 @@ async def test_generate_edit_approve_execute_and_verify_with_receipts_and_fallba
         assert ver_res["receipt_statuses"]["inv_live_001"] == "succeeded"
         assert ver_res["receipt_statuses"]["pay_sbp_001"] == "succeeded"
         assert len(ver_res["memory_updates"]) == 2
-        _ = timedelta  # keep import used if needed

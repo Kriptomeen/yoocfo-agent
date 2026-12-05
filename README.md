@@ -14,7 +14,7 @@
 ```mermaid
 flowchart LR
     UI["Next.js 15 Dashboard + Live MCP Inspector"] --> API["FastAPI (/api/v1)"]
-    API --> PG["PolicyGuard (9 правил HTTP 422) + HMAC HITL (immutable draft_id)"]
+    API --> PG["PolicyGuard (10 правил HTTP 422) + HMAC HITL (immutable draft_id)"]
     API --> FE["Decimal Finance Engine (ДДС + 3-сценарный Cash Flow + CashGapDetector)"]
     API --> CG["Cash-Guard Worker (Payment Recovery: 3d_secure_failed/card_expired -> СБП)"]
     API --> PII["PII Masking 152-ФЗ + XML Isolation"] --> LLM["GigaChat LLM"]
@@ -85,7 +85,7 @@ docker compose up --build
 - Backend: `http://localhost:8000/docs`
 - Frontend: `http://localhost:3000`
 
-### 4. Проверка Quality Gate (линтер, строгие типы, 24 автотеста, сборка UI)
+### 4. Проверка Quality Gate (линтер, строгие типы, автотесты, сборка UI)
 ```bash
 uv run ruff check .
 uv run mypy
@@ -93,9 +93,9 @@ uv run pytest -v
 cd frontend && npm run typecheck && npm run build
 ```
 
-### 5. Single-Origin Production Deploy (Phusion Passenger / `https://yoocfo.dagger.su/`)
+### 5. Single-Origin Production Deploy (`https://yoocfo.dagger.su/`)
 - Фронтенд собирается статически (`NEXT_PUBLIC_API_BASE="" npm run build` → `frontend/out/`).
-- Бэкенд подключается через [backend/passenger_wsgi.py](backend/passenger_wsgi.py) (`a2wsgi.ASGIMiddleware`), хранит `.env` (`chmod 600`) и SQLite-БД **вне webroot**, использует `FRONTEND_STATIC_DIR` для отдачи SPA и сертификаты Минцифры (`GIGACHAT_CA_BUNDLE`) для `GigaChat API`.
+- Бэкенд хранит `.env` (`chmod 600`) и SQLite-БД (`WAL` + `busy_timeout=30s`) **вне webroot**, поддерживает запуск как через [backend/passenger_wsgi.py](backend/passenger_wsgi.py), так и через персистентный `uvicorn` на приватном Unix-сокете (`chmod 700`) за single-origin proxy, и использует сертификаты Минцифры (`GIGACHAT_CA_BUNDLE`) для `GigaChat API`.
 
 ---
 
@@ -114,7 +114,7 @@ yoocfo-agent/
 │   │   ├── security/       # Fernet vault, HMAC operator sessions, 152-FZ PII masking, deterministic PolicyGuard
 │   │   ├── services/       # Cursor sync worker, proactive Cash-Guard + atomic HITL executor, demo bootstrap
 │   │   └── yookassa_rest/  # REST /v3/refunds fallback client with Idempotence-Key
-│   ├── tests/              # 24 automated tests (PolicyGuard, Decimal, 152-FZ PII, tenant isolation, E2E cash-gap)
+│   ├── tests/              # 35 automated tests (PolicyGuard, Decimal, 152-FZ PII, tenant isolation, SSRF, E2E cash-gap)
 │   ├── Dockerfile
 │   └── passenger_wsgi.py
 ├── frontend/               # Next.js 15 + React 19 + Tailwind + Recharts (Overview, Forecast, Operations, Calendar, Invoices, Counterparties, AI Chat, Settings, MCP Inspector)
