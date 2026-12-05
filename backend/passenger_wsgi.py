@@ -1,11 +1,12 @@
 """Phusion Passenger WSGI entrypoint for deploying FastAPI on shared hosting (REG.RU).
 
-Wraps the ASGI FastAPI app with a2wsgi.ASGIMiddleware so Apache mod_passenger
-can serve /api/v1/*, /docs, and SPA index.html cleanly while Nginx serves static assets.
+Wraps the ASGI FastAPI app with a2wsgi.ASGIMiddleware and runs idempotent tenant
+bootstrap once on startup (since a2wsgi does not invoke ASGI lifespan hooks).
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -23,5 +24,9 @@ if str(_BACKEND_DIR) not in sys.path:
 os.chdir(_APP_ROOT)
 
 from app.main import app as _asgi_app  # noqa: E402
+from app.services.demo_bootstrap import bootstrap_default_tenants_if_empty  # noqa: E402
+
+if _asgi_app.state.container.settings.enable_demo_bootstrap:
+    asyncio.run(bootstrap_default_tenants_if_empty(_asgi_app.state.container))
 
 application = ASGIMiddleware(_asgi_app)

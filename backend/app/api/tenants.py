@@ -6,18 +6,24 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AppContainer, get_container, get_db, get_tenant_or_404
-from app.llm.gigachat_client import GigaChatClient
+from app.llm.gigachat_client import GigaChatClient, GigaChatError
 from app.mcp_client.yookassa_mcp import YooKassaMcpClient
 from app.memory.protocol import DOMAIN_CFO_CONSTITUTION
 from app.models.db import DdsCategory, PlannedObligation, Tenant
 from app.models.schemas import TenantCreate, TenantOut, TenantPolicyUpdate
-from app.security.vault import mask_secret, sign_operator_session
+from app.security.vault import (
+    DEFAULT_ALLOWED_GIGACHAT_HOSTS,
+    DEFAULT_ALLOWED_MCP_HOSTS,
+    mask_secret,
+    sign_operator_session,
+    validate_allowed_https_url,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["tenants"])
 
@@ -57,12 +63,30 @@ class ProbeMcpRequest(BaseModel):
     mcp_token: str = Field(min_length=8)
     gateway_id: str | None = None
 
+    @field_validator("mcp_url")
+    @classmethod
+    def _validate_mcp_url(cls, value: str) -> str:
+        return validate_allowed_https_url(
+            value,
+            allowed_hosts=DEFAULT_ALLOWED_MCP_HOSTS,
+            label="mcp_url",
+        )
+
 
 class ProbeGigaChatRequest(BaseModel):
     base_url: str = Field(default="https://api.giga.chat/")
     model: str = Field(default="GigaChat-3-Ultra")
     scope: str = Field(default="GIGACHAT_API_PERS")
     auth_key: str | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_base_url(cls, value: str) -> str:
+        return validate_allowed_https_url(
+            value,
+            allowed_hosts=DEFAULT_ALLOWED_GIGACHAT_HOSTS,
+            label="base_url",
+        )
 
 
 class OperatorSessionRequest(BaseModel):
@@ -111,10 +135,21 @@ def list_tenants(
 
 
 @router.post("/tenants/probe-mcp")
-async def probe_mcp_credentials(payload: ProbeMcpRequest) -> dict[str, Any]:
+async def probe_mcp_credentials(
+    payload: ProbeMcpRequest,
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
     """Live probe of a YooKassa MCP token during 60-second merchant onboarding."""
+    try:
+        validated_url = validate_allowed_https_url(
+            payload.mcp_url,
+            allowed_hosts=container.settings.allowed_mcp_hosts_set,
+            label="mcp_url",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     client = YooKassaMcpClient(
-        mcp_url=payload.mcp_url,
+        mcp_url=validated_url,
         mcp_token=payload.mcp_token,
         gateway_id=payload.gateway_id,
     )
@@ -232,8 +267,11 @@ async def update_tenant_policy(
 ) -> TenantOut:
     """Update treasury thresholds, 54-FZ parameters, or append a CFO_Constitution rule."""
     updates = payload.model_dump(exclude_unset=True, exclude={"new_constitution_rule"})
+    nullable_fields = {"fallback_receipt_email"}
     for field_name, val in updates.items():
-        if val is not None:
+        if val is not None or field_name in nullable_fields:
+            if field_name == "fallback_receipt_email" and isinstance(val, str) and not val.strip():
+                val = None
             setattr(tenant, field_name, val)
     db.commit()
     db.refresh(tenant)
@@ -290,10 +328,18 @@ async def probe_gigachat(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     """Test GigaChat OAuth2 connectivity for global pool or tenant BYOK key."""
+    try:
+        validated_base_url = validate_allowed_https_url(
+            payload.base_url,
+            allowed_hosts=container.settings.allowed_gigachat_hosts_set,
+            label="base_url",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.auth_key:
         client = GigaChatClient(
             auth_key=payload.auth_key,
-            base_url=payload.base_url,
+            base_url=validated_base_url,
             auth_url=container.settings.gigachat_auth_url,
             model=payload.model,
             scope=payload.scope,
@@ -302,4 +348,12 @@ async def probe_gigachat(
         )
     else:
         client = container.build_llm_client(tenant)
-    return await client.probe()
+    try:
+        return await client.probe()
+    except GigaChatError as exc:
+        return {
+            "ok": False,
+            "model": payload.model,
+            "latency_ms": 0,
+            "error": str(exc),
+        }

@@ -12,6 +12,8 @@ import httpx
 
 from app.mcp_client.capabilities import McpCapabilities, detect_capabilities
 from app.models.db import q_money
+from app.security.pii import mask_pii_152fz
+from app.security.vault import DEFAULT_ALLOWED_MCP_HOSTS, validate_allowed_https_url
 
 AuditCallback = Callable[[str, dict[str, Any], dict[str, Any] | None, bool, int], None]
 
@@ -33,45 +35,95 @@ class YooKassaMcpError(RuntimeError):
         self.details = details or {}
 
 
+_SECRET_KEY_MARKERS = (
+    "authorization",
+    "token",
+    "secret",
+    "password",
+    "auth_key",
+    "api_key",
+    "bearer",
+)
+_PII_KEY_MARKERS = ("email", "phone")
+
+
+def _sanitize_value(value: Any, *, key_hint: str = "") -> Any:
+    """Recursively strip secrets and mask 152-FZ customer PII (email/phone) before audit logging."""
+    kl = key_hint.lower()
+    if any(marker in kl for marker in _SECRET_KEY_MARKERS):
+        return "***REDACTED***"
+    if isinstance(value, dict):
+        return {k: _sanitize_value(v, key_hint=str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_value(item, key_hint=key_hint) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_value(item, key_hint=key_hint) for item in value]
+    if isinstance(value, str):
+        if any(marker in kl for marker in _PII_KEY_MARKERS):
+            return mask_pii_152fz(value) or "***PII***"
+        return mask_pii_152fz(value) if ("@" in value and "." in value) else value
+    return value
+
+
 def _sanitize_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Strip any accidental token/secret keys before audit logging."""
-    redacted_keys = {"authorization", "token", "mcp_token", "secret", "secret_key", "password"}
-    clean: dict[str, Any] = {}
-    for k, v in payload.items():
-        if k.lower() in redacted_keys:
-            clean[k] = "***REDACTED***"
-        elif isinstance(v, dict):
-            clean[k] = _sanitize_payload(v)
-        else:
-            clean[k] = v
-    return clean
+    """Strip any accidental token/secret keys and 152-FZ PII before audit logging."""
+    sanitized = _sanitize_value(payload)
+    return sanitized if isinstance(sanitized, dict) else {}
 
 
-def _parse_mcp_body(response: httpx.Response) -> dict[str, Any]:
+def _parse_mcp_body(response: httpx.Response, *, req_id: int | None = None) -> dict[str, Any]:
     """Parse either application/json or text/event-stream (SSE) Streamable HTTP responses."""
     text = response.text.strip()
     ctype = response.headers.get("content-type", "").lower()
     if "text/event-stream" in ctype or text.startswith("event:") or text.startswith("data:"):
-        data_lines = [line[5:].strip() for line in text.splitlines() if line.startswith("data:")]
-        if not data_lines:
+        blocks = [b for b in text.replace("\r\n", "\n").split("\n\n") if b.strip()]
+        parsed_events: list[dict[str, Any]] = []
+        for block in blocks:
+            data_parts = [
+                line[5:].strip()
+                for line in block.splitlines()
+                if line.startswith("data:") and line[5:].strip()
+            ]
+            if not data_parts:
+                continue
+            raw_event = "\n".join(data_parts)
+            try:
+                obj = json.loads(raw_event)
+            except json.JSONDecodeError as exc:
+                raise YooKassaMcpError(
+                    f"Malformed SSE JSON from YooKassa MCP: {exc}"
+                ) from exc
+            if isinstance(obj, dict):
+                parsed_events.append(obj)
+        if not parsed_events:
             raise YooKassaMcpError("Empty SSE response from YooKassa MCP.")
-        parsed = json.loads(data_lines[-1])
-        if not isinstance(parsed, dict):
-            raise YooKassaMcpError("Unexpected non-object SSE payload from YooKassa MCP.")
-        return parsed
-    parsed_json = response.json()
+        if req_id is not None:
+            for ev in reversed(parsed_events):
+                if ev.get("id") == req_id:
+                    return dict(ev)
+        for ev in reversed(parsed_events):
+            if "result" in ev or "error" in ev:
+                return dict(ev)
+        return dict(parsed_events[-1])
+    try:
+        parsed_json = response.json()
+    except ValueError as exc:
+        raise YooKassaMcpError(
+            f"Non-JSON response from YooKassa MCP (HTTP {response.status_code})."
+        ) from exc
     if not isinstance(parsed_json, dict):
         raise YooKassaMcpError("Unexpected non-object JSON payload from YooKassa MCP.")
     return parsed_json
 
 
 def _extract_tool_data(result: dict[str, Any]) -> dict[str, Any]:
-    """Extract structuredContent or JSON text block from a tools/call result."""
+    """Extract structuredContent or first JSON text block from a tools/call result."""
     structured = result.get("structuredContent")
     if isinstance(structured, dict):
         return structured
     content = result.get("content")
     if isinstance(content, list):
+        fallback_texts: list[str] = []
         for item in content:
             if isinstance(item, dict) and item.get("type") == "text":
                 raw_text = str(item.get("text", "")).strip()
@@ -82,7 +134,10 @@ def _extract_tool_data(result: dict[str, Any]) -> dict[str, Any]:
                             return parsed
                     except json.JSONDecodeError:
                         pass
-                return {"text": raw_text}
+                if raw_text:
+                    fallback_texts.append(raw_text)
+        if fallback_texts:
+            return {"text": "\n".join(fallback_texts)}
     return result
 
 
@@ -98,14 +153,20 @@ class YooKassaMcpClient:
         timeout_seconds: float = 20.0,
         audit_callback: AuditCallback | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        allowed_hosts: set[str] | frozenset[str] | None = None,
     ) -> None:
-        self._mcp_url = mcp_url
+        self._mcp_url = validate_allowed_https_url(
+            mcp_url,
+            allowed_hosts=allowed_hosts or DEFAULT_ALLOWED_MCP_HOSTS,
+            label="YooKassa MCP URL",
+        )
         self._mcp_token = mcp_token
         self._gateway_id = gateway_id
         self._timeout = timeout_seconds
         self._audit_callback = audit_callback
         self._transport = transport
         self._session_id: str | None = None
+        self._initialized = False
         self._req_id = 0
         self._resolved_tools: dict[str, str] = {}
 
@@ -130,10 +191,13 @@ class YooKassaMcpClient:
         duration_ms: int,
     ) -> None:
         if self._audit_callback is not None:
+            safe_resp = (
+                _sanitize_payload(response_summary) if response_summary is not None else None
+            )
             self._audit_callback(
                 method_name,
                 _sanitize_payload(request_args),
-                response_summary,
+                safe_resp,
                 is_error,
                 duration_ms,
             )
@@ -158,7 +222,9 @@ class YooKassaMcpClient:
         started = time.perf_counter()
         try:
             async with httpx.AsyncClient(
-                timeout=self._timeout, transport=self._transport
+                timeout=self._timeout,
+                transport=self._transport,
+                follow_redirects=False,
             ) as client:
                 resp = await client.post(self._mcp_url, json=payload, headers=self._headers())
         except httpx.HTTPError as exc:
@@ -177,7 +243,7 @@ class YooKassaMcpClient:
             self._session_id = sid
 
         if resp.status_code >= 400:
-            is_forb = resp.status_code in (401, 403)
+            is_forb = resp.status_code == 403
             self._emit_audit(
                 audit_name or method,
                 audit_args or {},
@@ -192,7 +258,14 @@ class YooKassaMcpClient:
                 details={"http_status": resp.status_code},
             )
 
-        body = _parse_mcp_body(resp)
+        try:
+            body = _parse_mcp_body(resp, req_id=self._req_id)
+        except YooKassaMcpError as exc:
+            self._emit_audit(
+                audit_name or method, audit_args or {}, {"parse_error": str(exc)}, True, elapsed
+            )
+            raise
+
         if "error" in body and body["error"] is not None:
             err = body["error"]
             msg = str(err.get("message", err)) if isinstance(err, dict) else str(err)
@@ -208,6 +281,13 @@ class YooKassaMcpClient:
 
         result = body.get("result")
         if not isinstance(result, dict):
+            self._emit_audit(
+                audit_name or method,
+                audit_args or {},
+                {"error": "Missing result object"},
+                True,
+                elapsed,
+            )
             raise YooKassaMcpError(f"Missing result object from YooKassa MCP on {method}")
 
         if method == "tools/call" and result.get("isError") is True:
@@ -232,7 +312,7 @@ class YooKassaMcpClient:
 
     async def initialize(self) -> dict[str, Any]:
         """Perform MCP initialize handshake."""
-        return await self._rpc(
+        res = await self._rpc(
             "initialize",
             {
                 "protocolVersion": "2025-03-26",
@@ -240,6 +320,8 @@ class YooKassaMcpClient:
                 "clientInfo": {"name": "yoocfo-agent", "version": "0.1.0"},
             },
         )
+        self._initialized = True
+        return res
 
     async def list_tools(self) -> list[dict[str, Any]]:
         """List all tools exposed by the connected YooKassa MCP endpoint."""
@@ -267,6 +349,8 @@ class YooKassaMcpClient:
         return caps
 
     async def _resolve_name(self, canonical: str) -> str:
+        if not self._initialized and self._transport is None:
+            await self.initialize()
         if not self._resolved_tools:
             await self.list_tools()
         return self._resolved_tools.get(canonical, canonical)

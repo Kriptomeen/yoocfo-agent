@@ -93,14 +93,16 @@ def build_receipt_54fz(
 ) -> dict[str, Any]:
     """Construct a valid 54-FZ receipt object with exact Decimal amount matching."""
     customer: dict[str, str] = {}
-    if customer_email and customer_email.strip():
+    if customer_email and "@" in customer_email.strip():
         customer["email"] = customer_email.strip()
     elif customer_phone and customer_phone.strip():
         digits = "".join(ch for ch in customer_phone if ch.isdigit())
-        if digits:
+        if len(digits) == 11 and digits.startswith("8"):
+            digits = "7" + digits[1:]
+        if 10 <= len(digits) <= 15:
             customer["phone"] = digits
     if not customer:
-        raise ValueError("54-FZ receipt requires customer email or phone.")
+        raise ValueError("54-FZ receipt requires valid customer email or phone (E.164).")
 
     if quantity < 1:
         raise ValueError("Receipt item quantity must be >= 1.")

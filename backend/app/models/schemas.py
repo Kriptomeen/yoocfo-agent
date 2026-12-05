@@ -5,10 +5,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
 
 from app.models.db import q_money
+from app.security.vault import DEFAULT_ALLOWED_MCP_HOSTS, validate_allowed_https_url
 
 MoneyDecimal = Annotated[
     Decimal,
@@ -110,12 +112,45 @@ class TenantCreate(BaseModel):
     constitution_rules: list[str] = Field(default_factory=list)
     seed_obligations: list[ObligationCreate] = Field(default_factory=list)
 
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, v: str) -> str:
+        tz = v.strip()
+        try:
+            ZoneInfo(tz)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError(f"Unknown IANA timezone: {tz}") from exc
+        return tz
+
+    @field_validator("mcp_url")
+    @classmethod
+    def _validate_mcp_url(cls, v: str) -> str:
+        return validate_allowed_https_url(
+            v, allowed_hosts=DEFAULT_ALLOWED_MCP_HOSTS, label="MCP URL"
+        )
+
     @field_validator("max_discount_pct")
     @classmethod
     def _validate_discount_limit(cls, v: Decimal) -> Decimal:
         q = q_money(v)
         if q < Decimal("0.00") or q > Decimal("50.00"):
             raise ValueError("max_discount_pct must be between 0.00 and 50.00.")
+        return q
+
+    @field_validator("max_single_action_amount")
+    @classmethod
+    def _validate_max_action(cls, v: Decimal) -> Decimal:
+        q = q_money(v)
+        if q < Decimal("1.00"):
+            raise ValueError("max_single_action_amount must be >= 1.00.")
+        return q
+
+    @field_validator("safety_buffer", "monthly_revenue_target")
+    @classmethod
+    def _validate_non_negative(cls, v: Decimal) -> Decimal:
+        q = q_money(v)
+        if q < Decimal("0.00"):
+            raise ValueError("Value must be >= 0.00.")
         return q
 
 
@@ -133,6 +168,36 @@ class TenantPolicyUpdate(BaseModel):
     default_vat_code: int | None = Field(default=None, ge=1, le=10)
     fallback_receipt_email: str | None = Field(default=None, max_length=160)
     new_constitution_rule: str | None = Field(default=None, max_length=500)
+
+    @field_validator("max_discount_pct")
+    @classmethod
+    def _validate_discount_limit(cls, v: Decimal | None) -> Decimal | None:
+        if v is None:
+            return None
+        q = q_money(v)
+        if q < Decimal("0.00") or q > Decimal("50.00"):
+            raise ValueError("max_discount_pct must be between 0.00 and 50.00.")
+        return q
+
+    @field_validator("max_single_action_amount")
+    @classmethod
+    def _validate_max_action(cls, v: Decimal | None) -> Decimal | None:
+        if v is None:
+            return None
+        q = q_money(v)
+        if q < Decimal("1.00"):
+            raise ValueError("max_single_action_amount must be >= 1.00.")
+        return q
+
+    @field_validator("safety_buffer", "monthly_revenue_target")
+    @classmethod
+    def _validate_non_negative(cls, v: Decimal | None) -> Decimal | None:
+        if v is None:
+            return None
+        q = q_money(v)
+        if q < Decimal("0.00"):
+            raise ValueError("Value must be >= 0.00.")
+        return q
 
 
 class TenantOut(BaseModel):
@@ -179,6 +244,14 @@ class CounterpartyCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     payout_method: Literal["bank_1c", "yookassa_payout"] = "bank_1c"
     default_discount_pct: MoneyDecimal = Decimal("0.00")
+
+    @field_validator("default_discount_pct")
+    @classmethod
+    def _validate_cp_discount(cls, v: Decimal) -> Decimal:
+        q = q_money(v)
+        if q < Decimal("0.00") or q > Decimal("50.00"):
+            raise ValueError("default_discount_pct must be between 0.00 and 50.00.")
+        return q
 
 
 class CounterpartyOut(BaseModel):

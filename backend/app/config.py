@@ -65,6 +65,30 @@ class Settings(BaseSettings):
     # Optional static SPA export directory (used for single-origin deploy on yoocfo.dagger.su)
     frontend_static_dir: str = Field(default="")
 
+    # Security & runtime controls
+    cors_allowed_origins: str = Field(
+        default="http://localhost:3000,http://127.0.0.1:3000,https://yoocfo.dagger.su"
+    )
+    allowed_mcp_hosts: str = Field(default="mcp.yookassa.ru")
+    allowed_gigachat_hosts: str = Field(
+        default="api.giga.chat,gigachat.devices.sberbank.ru,ngw.devices.sberbank.ru"
+    )
+    enable_demo_bootstrap: bool = Field(default=True)
+    cash_guard_interval_seconds: int = Field(default=0)
+    telegram_bot_token: str = Field(default="")
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
+
+    @property
+    def allowed_mcp_hosts_set(self) -> set[str]:
+        return {h.strip().lower() for h in self.allowed_mcp_hosts.split(",") if h.strip()}
+
+    @property
+    def allowed_gigachat_hosts_set(self) -> set[str]:
+        return {h.strip().lower() for h in self.allowed_gigachat_hosts.split(",") if h.strip()}
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

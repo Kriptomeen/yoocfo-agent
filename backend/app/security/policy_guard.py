@@ -52,7 +52,10 @@ class PolicyGuard:
     @staticmethod
     def validate_expires_at(expires_at: datetime, *, now: datetime | None = None) -> None:
         """Enforce YooKassa invoice expiry bounds: [now + 1h, now + 29d 23h]."""
-        ref = now or utc_now()
+        if now is not None:
+            ref = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+        else:
+            ref = utc_now()
         exp = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=UTC)
         min_exp = ref + timedelta(hours=1)
         max_exp = ref + timedelta(days=29, hours=23)
@@ -115,14 +118,16 @@ class PolicyGuard:
         dedup_key: str,
         exclude_item_id: int | None = None,
     ) -> None:
-        """Block duplicate active actions or pending invoices within 24h."""
+        """Block duplicate active actions or pending invoices (SQL-filtered self-exclusion)."""
         stmt = select(ActionItem).where(
             ActionItem.tenant_id == tenant_id,
             ActionItem.dedup_key == dedup_key,
             ActionItem.execution_status.in_(("executing", "created")),
         )
+        if exclude_item_id is not None:
+            stmt = stmt.where(ActionItem.id != exclude_item_id)
         existing = db.scalars(stmt).first()
-        if existing is not None and existing.id != exclude_item_id:
+        if existing is not None:
             raise PolicyViolationError(
                 "POLICY_DUPLICATE_ACTIVE_ACTION",
                 "Активная ссылка или операция с таким ключом дедупликации уже существует.",
@@ -133,23 +138,24 @@ class PolicyGuard:
                 },
             )
 
-        pending_inv = db.scalars(
-            select(InvoiceCache).where(
+        inv_stmt = (
+            select(InvoiceCache)
+            .join(ActionItem, InvoiceCache.source_action_item_id == ActionItem.id)
+            .where(
                 InvoiceCache.tenant_id == tenant_id,
                 InvoiceCache.status == "pending",
-                InvoiceCache.source_action_item_id.is_not(None),
+                ActionItem.dedup_key == dedup_key,
             )
-        ).all()
-        for inv in pending_inv:
-            if inv.source_action_item_id == exclude_item_id:
-                continue
-            linked = db.get(ActionItem, inv.source_action_item_id)
-            if linked is not None and linked.dedup_key == dedup_key:
-                raise PolicyViolationError(
-                    "POLICY_DUPLICATE_ACTIVE_ACTION",
-                    "По контрагенту уже выставлен неоплаченный счёт.",
-                    details={"invoice_id": inv.id, "existing_link": inv.url},
-                )
+        )
+        if exclude_item_id is not None:
+            inv_stmt = inv_stmt.where(InvoiceCache.source_action_item_id != exclude_item_id)
+        pending_inv = db.scalars(inv_stmt).first()
+        if pending_inv is not None:
+            raise PolicyViolationError(
+                "POLICY_DUPLICATE_ACTIVE_ACTION",
+                "По контрагенту уже выставлен неоплаченный счёт.",
+                details={"invoice_id": pending_inv.id, "existing_link": pending_inv.url},
+            )
 
     @staticmethod
     def validate_hitl_approval(
@@ -192,6 +198,18 @@ class PolicyGuard:
         return available
 
     @staticmethod
+    def normalize_e164_phone(raw_phone: str | None) -> str | None:
+        """Normalize Russian/international phone into digits-only E.164 (8XXXXXXXXXX -> 7...)."""
+        if not raw_phone:
+            return None
+        digits = "".join(ch for ch in raw_phone if ch.isdigit())
+        if len(digits) == 11 and digits.startswith("8"):
+            digits = "7" + digits[1:]
+        if 10 <= len(digits) <= 15:
+            return digits
+        return None
+
+    @staticmethod
     def resolve_receipt_customer(
         *,
         tenant: Tenant,
@@ -201,11 +219,12 @@ class PolicyGuard:
         """Resolve 54-FZ receipt contact with deterministic fallback before calling MCP."""
         if not tenant.send_receipts:
             return None, None
-        if counterparty_email and counterparty_email.strip():
+        if counterparty_email and "@" in counterparty_email.strip():
             return counterparty_email.strip(), None
-        if counterparty_phone and counterparty_phone.strip():
-            return None, counterparty_phone.strip()
-        if tenant.fallback_receipt_email and tenant.fallback_receipt_email.strip():
+        norm_phone = PolicyGuard.normalize_e164_phone(counterparty_phone)
+        if norm_phone:
+            return None, norm_phone
+        if tenant.fallback_receipt_email and "@" in tenant.fallback_receipt_email.strip():
             return tenant.fallback_receipt_email.strip(), None
         raise PolicyViolationError(
             "POLICY_RECEIPT_CUSTOMER_REQUIRED",
@@ -224,5 +243,16 @@ class PolicyGuard:
             raise PolicyViolationError(
                 "POLICY_CRITICAL_OBLIGATION_LOCKED",
                 f"Критичное обязательство «{obligation.title}» нельзя переносить автоматически.",
+                details={"obligation_id": obligation.id, "category": obligation.category_name},
+            )
+
+    @staticmethod
+    def validate_obligation_delete(obligation: PlannedObligation) -> None:
+        """Block deleting unpaid critical obligations (payroll, taxes) via PolicyGuard."""
+        if obligation.is_critical and not obligation.is_paid:
+            raise PolicyViolationError(
+                "POLICY_CRITICAL_OBLIGATION_LOCKED",
+                f"Неоплаченное критичное обязательство «{obligation.title}» защищено PolicyGuard "
+                "от удаления — сначала отметьте его оплаченным.",
                 details={"obligation_id": obligation.id, "category": obligation.category_name},
             )

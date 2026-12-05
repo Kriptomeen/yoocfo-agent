@@ -71,6 +71,27 @@ class ExactDecimal(TypeDecorator[Decimal]):
         return Decimal(value).quantize(self._quantum, rounding=ROUND_HALF_UP)
 
 
+class UTCDateTime(TypeDecorator[datetime]):
+    """Store timezone-aware UTC datetimes and restore tzinfo=UTC when SQLite strips it."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
 class Base(DeclarativeBase):
     """Declarative base for all YooCFO SQLAlchemy models."""
 
@@ -141,12 +162,12 @@ class Tenant(Base):
     require_human_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     workspace_path: Mapped[str] = mapped_column(String(255), nullable=False)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
     )
 
     dds_categories: Mapped[list[DdsCategory]] = relationship(
@@ -204,7 +225,7 @@ class PaymentCache(Base):
     payment_method_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     cancellation_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     confirmation_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     dds_category_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("dds_categories.id", ondelete="SET NULL"), nullable=True
     )
@@ -215,7 +236,7 @@ class PaymentCache(Base):
     classified_by: Mapped[str | None] = mapped_column(String(24), nullable=True)
     source_action_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     synced_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
 
@@ -238,9 +259,9 @@ class RefundCache(Base):
     amount_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="RUB")
     description: Mapped[str | None] = mapped_column(String(250), nullable=True)
     refund_reason_category: Mapped[str | None] = mapped_column(String(80), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     synced_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
 
@@ -261,16 +282,16 @@ class InvoiceCache(Base):
     url: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(String(128), nullable=True)
     cart_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     linked_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     linked_payment_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     counterparty_slug: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source_action_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
     synced_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
 
@@ -322,9 +343,9 @@ class ActionPlan(Base):
     )
     llm_summary: Mapped[str] = mapped_column(Text, nullable=False)
     approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
     items: Mapped[list[ActionItem]] = relationship(
@@ -390,7 +411,7 @@ class McpAuditLog(Base):
     is_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
 
@@ -408,10 +429,10 @@ class MemoryNode(Base):
     topic: Mapped[str | None] = mapped_column(String(128), nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+        UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now
     )
 
 
@@ -439,7 +460,7 @@ class Counterparty(Base):
         ExactDecimal(), nullable=False, default=Decimal("0.00")
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
     tenant: Mapped[Tenant] = relationship(back_populates="counterparties")
@@ -472,7 +493,7 @@ class IncomingBill(Base):
     )
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="parsed")
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, default=utc_now
+        UTCDateTime(), nullable=False, default=utc_now
     )
 
 
@@ -488,11 +509,16 @@ def create_db_engine(database_url: str) -> Engine:
     engine = create_engine(database_url, connect_args=connect_args, future=True)
 
     if database_url.startswith("sqlite"):
+        is_file_db = not database_url.endswith(":memory:")
 
         @event.listens_for(engine, "connect")
-        def _enable_sqlite_fk(dbapi_conn: Any, _connection_record: Any) -> None:
+        def _configure_sqlite(dbapi_conn: Any, _connection_record: Any) -> None:
             cursor = dbapi_conn.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=30000")
+            if is_file_db:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.close()
 
     return engine

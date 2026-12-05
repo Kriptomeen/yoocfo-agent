@@ -60,19 +60,37 @@ class YooKassaRestRefundClient:
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
-        async with httpx.AsyncClient(
-            auth=(self._shop_id, self._secret_key),
-            timeout=self._timeout,
-            transport=self._transport,
-        ) as client:
-            resp = await client.post(
-                f"{self._base_url}/refunds",
-                headers=headers,
-                json=payload,
-            )
+        try:
+            async with httpx.AsyncClient(
+                auth=(self._shop_id, self._secret_key),
+                timeout=self._timeout,
+                transport=self._transport,
+                follow_redirects=False,
+            ) as client:
+                resp = await client.post(
+                    f"{self._base_url}/refunds",
+                    headers=headers,
+                    json=payload,
+                )
+        except httpx.HTTPError as exc:
+            raise YooKassaRestError(
+                f"Network error calling YooKassa REST /v3/refunds: {exc}"
+            ) from exc
+
         if resp.status_code >= 400:
-            raise YooKassaRestError(f"YooKassa REST /v3/refunds HTTP {resp.status_code}")
-        data = resp.json()
+            err_detail = ""
+            try:
+                err_json = resp.json()
+                if isinstance(err_json, dict):
+                    err_detail = str(err_json.get("description") or err_json.get("code") or "")
+            except ValueError:
+                err_detail = resp.text[:160]
+            suffix = f": {err_detail}" if err_detail else ""
+            raise YooKassaRestError(f"YooKassa REST /v3/refunds HTTP {resp.status_code}{suffix}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise YooKassaRestError("Invalid JSON response from /v3/refunds.") from exc
         if not isinstance(data, dict):
             raise YooKassaRestError("Unexpected non-object response from /v3/refunds.")
         return data

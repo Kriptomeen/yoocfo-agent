@@ -1,15 +1,22 @@
-"""Fernet encryption vault and HMAC-signed operator session helpers."""
+"""Fernet encryption vault, SSRF URL allowlist validator, and HMAC operator sessions."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from cryptography.fernet import Fernet, InvalidToken
+
+DEFAULT_ALLOWED_MCP_HOSTS: frozenset[str] = frozenset({"mcp.yookassa.ru"})
+DEFAULT_ALLOWED_GIGACHAT_HOSTS: frozenset[str] = frozenset(
+    {"api.giga.chat", "gigachat.devices.sberbank.ru", "ngw.devices.sberbank.ru"}
+)
 
 
 class VaultError(RuntimeError):
@@ -18,6 +25,36 @@ class VaultError(RuntimeError):
 
 class SessionAuthError(ValueError):
     """Raised when an operator HMAC session token is invalid, expired, or mismatched."""
+
+
+def validate_allowed_https_url(
+    raw_url: str,
+    *,
+    allowed_hosts: set[str] | frozenset[str],
+    label: str = "URL",
+) -> str:
+    """Enforce HTTPS and strict host allowlist to block SSRF and plaintext secret leakage."""
+    url = raw_url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"{label} должен использовать протокол HTTPS.")
+    if parsed.username or parsed.password:
+        raise ValueError(f"{label} не должен содержать учётные данные в URL.")
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError(f"{label} не содержит корректный хост.")
+    try:
+        ipaddress.ip_address(host)
+        raise ValueError(f"{label} не может указывать на прямой IP-адрес (защита от SSRF).")
+    except ValueError as exc:
+        if "SSRF" in str(exc):
+            raise
+    if host not in allowed_hosts:
+        allowed_str = ", ".join(sorted(allowed_hosts))
+        raise ValueError(
+            f"Хост '{host}' не разрешён для {label}. Разрешённые хосты: {allowed_str}."
+        )
+    return url
 
 
 def generate_fernet_key() -> str:
@@ -57,7 +94,7 @@ class SecretVault:
             return ""
         try:
             return self._fernet.decrypt(ciphertext.encode("ascii")).decode("utf-8")
-        except InvalidToken as exc:
+        except (InvalidToken, UnicodeEncodeError, ValueError) as exc:
             raise VaultError("Failed to decrypt secret: invalid token or mismatched key.") from exc
 
 
@@ -69,6 +106,8 @@ def sign_operator_session(
     ttl_seconds: int = 86_400,
 ) -> str:
     """Create an HMAC-SHA256 signed operator session token for server-side HITL attribution."""
+    if not secret or not secret.strip():
+        raise SessionAuthError("Operator session secret is not configured.")
     if not operator_name.strip():
         raise SessionAuthError("Operator name must not be empty.")
     payload: dict[str, Any] = {
@@ -90,14 +129,20 @@ def verify_operator_session(
 ) -> str:
     """Verify an HMAC-signed operator session and return the trusted operator name.
 
-    Prevents spoofing `approved_by` and guards against cross-tenant IDOR.
+    Prevents spoofing `approved_by` and strictly enforces tenant_id binding (fail-closed).
     """
+    if not secret or not secret.strip():
+        raise SessionAuthError("Operator session secret is not configured.")
     if not token or "." not in token:
         raise SessionAuthError("Missing or malformed X-Operator-Session header.")
     b64, sig = token.rsplit(".", 1)
-    expected_sig = hmac.new(
-        secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256
-    ).hexdigest()
+    try:
+        expected_sig = hmac.new(
+            secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256
+        ).hexdigest()
+    except UnicodeEncodeError as exc:
+        raise SessionAuthError("Malformed non-ASCII operator session header.") from exc
+
     if not hmac.compare_digest(sig, expected_sig):
         raise SessionAuthError("Invalid operator session signature.")
 
@@ -110,12 +155,15 @@ def verify_operator_session(
     if not isinstance(payload, dict) or not payload.get("op"):
         raise SessionAuthError("Operator session missing operator identity.")
 
-    exp = int(payload.get("exp", 0))
+    try:
+        exp = int(payload.get("exp", 0))
+    except (TypeError, ValueError) as exc:
+        raise SessionAuthError("Invalid operator session expiration.") from exc
     if exp < int(time.time()):
         raise SessionAuthError("Operator session has expired.")
 
     token_tid = payload.get("tid")
-    if expected_tenant_id and token_tid and token_tid != expected_tenant_id:
+    if expected_tenant_id and token_tid != expected_tenant_id:
         raise SessionAuthError("Operator session is not authorized for this tenant.")
 
     return str(payload["op"])

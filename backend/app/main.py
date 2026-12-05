@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.actions import router as actions_router
 from app.api.analytics import router as analytics_router
@@ -21,11 +27,43 @@ from app.api.obligations import router as obligations_router
 from app.api.refunds import router as refunds_router
 from app.api.tenants import router as tenants_router
 from app.config import Settings
+from app.llm.gigachat_client import GigaChatError
 from app.mcp_client.yookassa_mcp import YooKassaMcpError
+from app.models.db import Tenant
 from app.models.schemas import ApiErrorResponse, ErrorDetail, HealthOut
 from app.security.policy_guard import PolicyViolationError
-from app.security.vault import SessionAuthError
+from app.security.vault import SessionAuthError, VaultError
+from app.services.cash_guard_worker import run_cash_guard_tick
 from app.services.demo_bootstrap import bootstrap_default_tenants_if_empty
+
+logger = logging.getLogger(__name__)
+
+
+async def _scheduled_cash_guard_loop(container: AppContainer, interval_seconds: int) -> None:
+    """Periodic background Cash-Guard scan across all connected tenants."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            with container.session_factory() as db:
+                tenants = list(db.scalars(select(Tenant)).all())
+                for tenant in tenants:
+                    try:
+                        await run_cash_guard_tick(
+                            db,
+                            tenant=tenant,
+                            memory_provider=container.memory,
+                            horizon_days=14,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Scheduled Cash-Guard tick failed for tenant %s: %s",
+                            tenant.id,
+                            exc,
+                        )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Scheduled Cash-Guard loop iteration failed: %s", exc)
 
 
 def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True) -> FastAPI:
@@ -34,9 +72,19 @@ def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        if auto_bootstrap:
+        if auto_bootstrap and container.settings.enable_demo_bootstrap:
             await bootstrap_default_tenants_if_empty(container)
-        yield
+        bg_task: asyncio.Task[None] | None = None
+        interval = container.settings.cash_guard_interval_seconds
+        if auto_bootstrap and interval > 0:
+            bg_task = asyncio.create_task(_scheduled_cash_guard_loop(container, interval))
+        try:
+            yield
+        finally:
+            if bg_task is not None:
+                bg_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await bg_task
 
     app = FastAPI(
         title="YooCFO Agent API",
@@ -51,8 +99,8 @@ def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True)
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=container.settings.cors_origins_list,
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -84,6 +132,49 @@ def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True)
             )
         )
         return JSONResponse(status_code=status, content=body.model_dump())
+
+    @app.exception_handler(GigaChatError)
+    async def _handle_gigachat_error(_request: Request, exc: GigaChatError) -> JSONResponse:
+        body = ApiErrorResponse(
+            error=ErrorDetail(code="GIGACHAT_ERROR", message=str(exc), details={})
+        )
+        return JSONResponse(status_code=502, content=body.model_dump())
+
+    @app.exception_handler(VaultError)
+    async def _handle_vault_error(_request: Request, exc: VaultError) -> JSONResponse:
+        body = ApiErrorResponse(
+            error=ErrorDetail(code="VAULT_DECRYPTION_ERROR", message=str(exc), details={})
+        )
+        return JSONResponse(status_code=500, content=body.model_dump())
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        errs = exc.errors()
+        first = errs[0] if errs else {}
+        loc = ".".join(str(p) for p in first.get("loc", []))
+        msg = str(first.get("msg", "Некорректные параметры запроса."))
+        body = ApiErrorResponse(
+            error=ErrorDetail(
+                code="VALIDATION_ERROR",
+                message=f"{loc}: {msg}" if loc else msg,
+                details={"errors": errs[:5]},
+            )
+        )
+        return JSONResponse(status_code=422, content=body.model_dump())
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _handle_http_exception(
+        _request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        if isinstance(exc.detail, dict) and "error" in exc.detail:
+            return JSONResponse(status_code=exc.status_code, content=exc.detail)
+        code = "NOT_FOUND" if exc.status_code == 404 else f"HTTP_{exc.status_code}"
+        body = ApiErrorResponse(
+            error=ErrorDetail(code=code, message=str(exc.detail), details={})
+        )
+        return JSONResponse(status_code=exc.status_code, content=body.model_dump())
 
     @app.exception_handler(ValueError)
     async def _handle_value_error(_request: Request, exc: ValueError) -> JSONResponse:
