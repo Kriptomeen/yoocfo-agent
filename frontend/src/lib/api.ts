@@ -3,11 +3,13 @@ import type {
   ActionPlanOut,
   AnalyticsSummary,
   ApiErrorBody,
+  ApproveExecuteResult,
   ChatResponse,
   CounterpartyOut,
   DdsCategoryOut,
   ForecastOut,
   HealthOut,
+  InvoiceAssistOut,
   InvoiceOut,
   McpAuditLogOut,
   MemoryRuleHit,
@@ -239,22 +241,16 @@ export const api = {
     ),
 
   approveAndExecutePlan: (tenantId: string, planId: string, sessionToken: string) =>
-    requestJson<{
-      plan_status: string;
-      approved_by: string;
-      executed_count: number;
-      failed_count: number;
-      items: Array<{
-        id: number;
-        mcp_object_id: string | null;
-        payment_link: string | null;
-        execution_status: string;
-        error_message: string | null;
-      }>;
-    }>(
+    requestJson<ApproveExecuteResult>(
       `/api/v1/tenants/${tenantId}/action-plans/${planId}/approve-and-execute`,
       { method: "POST", body: JSON.stringify({ confirm: true }) },
       sessionToken
+    ),
+
+  rejectActionPlan: (tenantId: string, planId: string) =>
+    requestJson<{ plan_id: string; status: string }>(
+      `/api/v1/tenants/${tenantId}/action-plans/${planId}/reject`,
+      { method: "POST" }
     ),
 
   verifyPlanPayments: (tenantId: string, planId: string) =>
@@ -353,5 +349,25 @@ export const api = {
     requestJson<ChatResponse>(`/api/v1/tenants/${tenantId}/chat`, {
       method: "POST",
       body: JSON.stringify({ message }),
+    }),
+
+  getChatInvoiceAssist: (tenantId: string, counterpartySlug: string) =>
+    requestJson<InvoiceAssistOut>(
+      `/api/v1/tenants/${tenantId}/chat/invoice-assist?counterparty_slug=${encodeURIComponent(counterpartySlug)}`
+    ),
+
+  createChatInvoiceDraft: (
+    tenantId: string,
+    payload: {
+      counterparty_slug: string;
+      description: string;
+      amount: string;
+      discount_pct?: string | null;
+      expires_hours?: number;
+    }
+  ) =>
+    requestJson<ChatResponse>(`/api/v1/tenants/${tenantId}/chat/invoice-draft`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 };

@@ -381,6 +381,26 @@ async def execute_action_plan_hitl(
                 f"{tenant.currency}."
             ),
         )
+        for item in items:
+            if item.execution_status == "created" and item.description:
+                cp_obj = db.scalar(
+                    select(Counterparty).where(
+                        Counterparty.tenant_id == tenant.id,
+                        Counterparty.slug == item.counterparty_slug,
+                    )
+                )
+                cp_label = cp_obj.name if cp_obj is not None else item.counterparty_slug
+                await memory_provider.memorize(
+                    tenant_workspace=tenant.workspace_path,
+                    domain=DOMAIN_COUNTERPARTY,
+                    topic=f"invoice_{item.counterparty_slug[:40]}",
+                    text=(
+                        f"Контрагент {cp_label} ({item.counterparty_slug}): "
+                        f"назначение платежа «{item.description}», сумма "
+                        f"{item.final_amount:.2f} {tenant.currency} "
+                        f"(скидка {item.discount_pct:.0f}%)."
+                    ),
+                )
 
     return {
         "plan_id": plan.id,

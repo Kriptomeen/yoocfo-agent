@@ -535,6 +535,76 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
+  const handleGetChatInvoiceAssist = async (counterpartySlug: string) => {
+    if (!activeTenantId) return null;
+    try {
+      return await api.getChatInvoiceAssist(activeTenantId, counterpartySlug);
+    } catch (err) {
+      handleError(err);
+      return null;
+    }
+  };
+
+  const handleCreateChatInvoiceDraft = async (payload: {
+    counterparty_slug: string;
+    description: string;
+    amount: string;
+    discount_pct?: string | null;
+  }) => {
+    if (!activeTenantId) return null;
+    try {
+      const resp = await api.createChatInvoiceDraft(activeTenantId, payload);
+      await loadTenantData(activeTenantId, horizonDays);
+      return resp;
+    } catch (err) {
+      handleError(err);
+      return null;
+    }
+  };
+
+  const handleApproveChatDraft = async (planId: string) => {
+    if (!activeTenantId || !sessionToken) return null;
+    setBusyAction(true);
+    try {
+      const res = await api.approveAndExecutePlan(activeTenantId, planId, sessionToken);
+      await loadTenantData(activeTenantId, horizonDays);
+      if (res.executed_count === 0 && res.failed_count > 0) {
+        const firstErr = res.items.find((i) => i.error_message)?.error_message;
+        showToast(
+          "err",
+          `Не удалось выставить счёт${firstErr ? `: ${firstErr}` : ""}`
+        );
+        return res;
+      }
+      showToast(
+        "ok",
+        `Счёт создан через MCP ЮKassa и добавлен в «Счета и ссылки»`
+      );
+      return res;
+    } catch (err) {
+      handleError(err);
+      return null;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRejectPlan = async (planId: string): Promise<boolean> => {
+    if (!activeTenantId) return false;
+    setBusyAction(true);
+    try {
+      await api.rejectActionPlan(activeTenantId, planId);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Черновик счёта отклонён");
+      return true;
+    } catch (err) {
+      handleError(err);
+      return false;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleUpdatePolicy = async (payload: Record<string, unknown>) => {
     if (!activeTenantId) return;
     setBusyAction(true);
@@ -737,7 +807,11 @@ export default function YooCfoWorkspacePage() {
           counterparties={counterparties}
           memoryBackend={memoryBackend}
           onSendChat={handleSendChat}
-          onApproveDraft={handleApprovePlan}
+          onGetInvoiceAssist={handleGetChatInvoiceAssist}
+          onCreateInvoiceDraft={handleCreateChatInvoiceDraft}
+          onApproveDraft={handleApproveChatDraft}
+          onRejectDraft={handleRejectPlan}
+          onOpenInvoices={() => setActiveTab("invoices")}
           busyAction={busyAction}
         />
       )}

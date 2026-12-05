@@ -242,6 +242,39 @@ async def approve_and_execute_plan(
     )
 
 
+@router.post("/tenants/{tenant_id}/action-plans/{plan_id}/reject")
+def reject_action_plan(
+    plan_id: str,
+    tenant: Tenant = Depends(get_tenant_or_404),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Reject a pending HITL draft plan without calling YooKassa MCP."""
+    plan = db.scalar(
+        select(ActionPlan)
+        .options(selectinload(ActionPlan.items))
+        .where(ActionPlan.id == plan_id, ActionPlan.tenant_id == tenant.id)
+    )
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Action plan not found")
+    if plan.status in ("executed", "partially_executed"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "PLAN_ALREADY_EXECUTED",
+                    "message": "Исполненный план уже отправлен в ЮKassa и не может быть отклонён.",
+                    "details": {"plan_id": plan.id, "status": plan.status},
+                }
+            },
+        )
+    plan.status = "rejected"
+    for item in plan.items:
+        if item.execution_status == "queued":
+            item.execution_status = "skipped"
+    db.commit()
+    return {"plan_id": plan.id, "status": plan.status}
+
+
 @router.post("/tenants/{tenant_id}/action-plans/{plan_id}/verify-payments")
 async def verify_plan_payments(
     plan_id: str,

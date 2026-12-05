@@ -301,6 +301,7 @@ export interface ChatHitlDraft {
   item_id: number;
   counterparty: string;
   amount: string;
+  original_amount?: string | null;
   discount_pct: string;
   action_kind: string;
   description: string;
@@ -315,4 +316,34 @@ export interface ChatResponse {
   tool_trace: ToolTraceStep[];
   hitl_draft: ChatHitlDraft | null;
   memory_context_used: string[];
+}
+
+export interface InvoiceAssistOut {
+  counterparty_slug: string;
+  counterparty_name: string;
+  memory_backend: string;
+  dagger_latency_ms: number;
+  suggested_purposes: string[];
+  last_amount: string | null;
+  payment_discipline: "reliable" | "late_or_risky" | "new";
+  paid_count: number;
+  unpaid_or_canceled_count: number;
+  recommended_discount_pct: string;
+  max_rule_discount_pct: string;
+  discount_rationale: string;
+  matched_memory_facts: string[];
+}
+
+export interface ApproveExecuteResult {
+  plan_status: string;
+  approved_by: string;
+  executed_count: number;
+  failed_count: number;
+  items: Array<{
+    id: number;
+    mcp_object_id: string | null;
+    payment_link: string | null;
+    execution_status: string;
+    error_message: string | null;
+  }>;
 }
