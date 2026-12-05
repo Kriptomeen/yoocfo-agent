@@ -253,18 +253,21 @@ export function AppShell({
       {/* Main Canvas */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Sticky Topbar */}
-        <header className="sticky top-0 z-20 bg-[#F3F6FB]/90 backdrop-blur-md border-b border-slate-200/80 px-6 py-3.5 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display font-bold text-lg text-slate-900 truncate">
+        <header className="sticky top-0 z-20 bg-[#F3F6FB]/90 backdrop-blur-md border-b border-slate-200/80 px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display font-bold text-lg text-slate-900 leading-snug">
               {currentMeta.label}
               {activeTenant ? (
-                <span className="text-slate-400 font-normal"> · {activeTenant.name}</span>
+                <span className="hidden 2xl:inline text-slate-400 font-normal">
+                  {" "}
+                  · {activeTenant.name}
+                </span>
               ) : null}
             </h1>
-            <p className="text-xs text-slate-500 truncate">{currentMeta.subtitle}</p>
+            <p className="text-xs text-slate-500 leading-snug">{currentMeta.subtitle}</p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {(activeTab === "overview" || activeTab === "forecast") && (
               <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
                 {[7, 14, 30].map((d) => (
@@ -272,7 +275,7 @@ export function AppShell({
                     key={d}
                     type="button"
                     onClick={() => onChangeHorizon(d)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition ${
                       horizonDays === d
                         ? "text-white shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
@@ -304,7 +307,7 @@ export function AppShell({
             <button
               type="button"
               onClick={onOpenInspector}
-              className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5"
+              className="h-9 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Terminal className="w-3.5 h-3.5 text-emerald-400" />
               MCP Inspector
@@ -314,7 +317,7 @@ export function AppShell({
               type="button"
               disabled={syncing || !activeTenant}
               onClick={onSync}
-              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+              className="h-9 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
               Обновить
@@ -323,7 +326,7 @@ export function AppShell({
             <button
               type="button"
               onClick={onExportCsv}
-              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+              className="h-9 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Download className="w-3.5 h-3.5" />
               CSV

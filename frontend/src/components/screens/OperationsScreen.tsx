@@ -75,7 +75,7 @@ export function OperationsScreen({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_368px] gap-5 items-stretch">
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_328px] gap-4 items-stretch">
       {/* Ledger Table */}
       <div className="card-surface p-5 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -114,10 +114,10 @@ export function OperationsScreen({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 font-medium">
-                <th className="py-2.5 pr-3">Операция и дата</th>
-                <th className="py-2.5 px-3">Статья ДДС (1-клик обучение)</th>
-                <th className="py-2.5 px-3">Статус</th>
-                <th className="py-2.5 pl-3 text-right">Сумма</th>
+                <th className="py-2.5 pr-2">Операция и дата</th>
+                <th className="py-2.5 px-2">Статья ДДС</th>
+                <th className="py-2.5 px-2">Статус</th>
+                <th className="py-2.5 pl-2 text-right">Сумма</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -130,23 +130,23 @@ export function OperationsScreen({
               ) : (
                 filtered.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 pr-3 max-w-[280px]">
+                    <td className="py-2.5 pr-2 max-w-[205px]">
                       <div className="font-medium text-slate-900 truncate">
                         {tx.description || tx.id.slice(0, 14)}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono">
+                      <div className="text-[11px] text-slate-500 font-mono truncate">
                         {formatDateTime(tx.created_at)} · {tx.payment_method ?? "yookassa"}
                         {tx.cancellation_reason ? ` · ${tx.cancellation_reason}` : ""}
                       </div>
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-2">
                       <select
                         value={tx.dds_category_id ?? ""}
                         onChange={(e) => {
                           const cid = Number(e.target.value);
                           if (cid > 0) void onRetagPayment(tx.id, cid);
                         }}
-                        className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800 max-w-[180px]"
+                        className="h-8 rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-800 max-w-[148px] w-full"
                       >
                         <option value="">Без категории</option>
                         {categories.map((c) => (
@@ -156,7 +156,7 @@ export function OperationsScreen({
                         ))}
                       </select>
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-2 whitespace-nowrap">
                       <span
                         className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           tx.status === "succeeded"
@@ -169,7 +169,7 @@ export function OperationsScreen({
                         {tx.status}
                       </span>
                     </td>
-                    <td className="py-2.5 pl-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                    <td className="py-2.5 pl-2 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                       {formatRub(tx.amount_value)}
                     </td>
                   </tr>

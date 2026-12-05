@@ -64,6 +64,7 @@ export function OverviewScreen({
     inflow: toNumber(p.inflow),
     refunds: toNumber(p.refunds),
   }));
+  const hasNonZeroDaily = chartData.some((d) => d.inflow > 0 || d.refunds > 0);
 
   const upcomingObs = obligations.filter((o) => !o.is_paid).slice(0, 4);
   const recentTx = transactions.slice(0, 4);
@@ -336,13 +337,15 @@ export function OverviewScreen({
             </div>
           </div>
 
-          <div className="h-[260px] w-full">
+          <div className="h-[260px] w-full relative">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#64748B" }} />
                 <YAxis
                   tick={{ fontSize: 11, fill: "#64748B" }}
+                  domain={hasNonZeroDaily ? ["auto", "auto"] : [0, 20000]}
+                  ticks={hasNonZeroDaily ? undefined : [0, 10000, 20000]}
                   tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
                 />
                 <Tooltip formatter={(value: number) => formatRub(value)} />
@@ -350,6 +353,13 @@ export function OverviewScreen({
                 <Bar dataKey="refunds" name="Возвраты" fill="#F43F5E" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            {!hasNonZeroDaily && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-6">
+                <span className="px-3 py-1.5 rounded-lg bg-white/90 border border-slate-200 text-xs text-slate-500 shadow-sm">
+                  Оплаченных поступлений за период пока нет — ожидаются подтверждения платежей
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

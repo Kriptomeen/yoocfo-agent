@@ -89,26 +89,34 @@ export function ForecastScreen({
             Структура выручки по ДДС
           </h3>
           <p className="text-xs text-slate-500 mb-3">Автоклассификация GigaChat + правила CFO</p>
-          <div className="h-[220px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={pieData.length > 0 ? pieData : [{ name: "Нет данных", value: 1 }]}
-                  dataKey="value"
-                  nameKey="name"
-                  innerRadius={56}
-                  outerRadius={84}
-                  paddingAngle={2}
-                >
-                  {(pieData.length > 0 ? pieData : [{ name: "Нет данных", value: 1 }]).map(
-                    (_entry, idx) => (
+          <div className="h-[220px] w-full relative">
+            {pieData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={56}
+                    outerRadius={84}
+                    paddingAngle={2}
+                  >
+                    {pieData.map((_entry, idx) => (
                       <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                    )
-                  )}
-                </Pie>
-                <Tooltip formatter={(val: number) => formatRub(val)} />
-              </PieChart>
-            </ResponsiveContainer>
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val: number) => formatRub(val)} />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center">
+                <div className="w-[152px] h-[152px] rounded-full border-[18px] border-slate-100 flex items-center justify-center text-center px-3">
+                  <span className="text-[11px] font-medium text-slate-400 leading-tight">
+                    Нет оплаченных поступлений
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
           <div className="space-y-1.5 mt-2">
             {(analytics?.by_dds_category ?? []).map((cat, idx) => (

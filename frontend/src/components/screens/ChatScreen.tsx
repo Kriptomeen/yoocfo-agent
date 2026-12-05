@@ -28,6 +28,20 @@ const QUICK_CHIPS = [
   "Выстави счёт на 45 000 ₽ с учётом правил нашей компании",
 ];
 
+function renderFormattedText(text: string): React.ReactNode {
+  const segments = text.split(/(\*\*[^*]+\*\*)/g);
+  return segments.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export function ChatScreen({
   tenant,
   forecast,
@@ -146,17 +160,19 @@ export function ChatScreen({
                   </div>
                 )}
 
-                <div className="whitespace-pre-wrap leading-relaxed">{turn.text}</div>
+                <div className="whitespace-pre-wrap leading-relaxed">
+                  {renderFormattedText(turn.text)}
+                </div>
 
                 {/* Transparent Tool Trace */}
                 {turn.response && turn.response.tool_trace.length > 0 && (
-                  <div className="rounded-xl bg-slate-900 text-slate-200 p-3 font-mono text-[11px] space-y-1">
+                  <div className="rounded-xl bg-slate-900 text-slate-200 p-3 font-mono text-[11px] space-y-1.5">
                     <div className="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
                       Tool Trace
                     </div>
                     {turn.response.tool_trace.map((st) => (
-                      <div key={st.step} className="flex justify-between gap-2">
-                        <span className="truncate">
+                      <div key={st.step} className="flex items-start justify-between gap-3">
+                        <span className="min-w-0 break-words leading-snug">
                           {st.step}. <span className="text-blue-300">{st.tool}</span> — {st.summary}
                         </span>
                         <span className="text-slate-400 shrink-0 tabular-nums">
