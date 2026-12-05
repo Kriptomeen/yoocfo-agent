@@ -172,7 +172,7 @@ export function AppShell({
           <select
             value={activeTenant?.id ?? ""}
             onChange={(e) => onSelectTenant(e.target.value)}
-            className="w-full h-9 rounded-lg bg-slate-800/80 border border-white/10 pl-2.5 text-xs text-white ui-select-dark focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+            className="w-full h-9 rounded-lg bg-slate-800/80 border border-white/10 pl-2.5 pr-8 text-xs text-white ui-select-dark focus:outline-none focus:ring-2 focus:ring-blue-500/60"
           >
             {tenants.map((t) => (
               <option key={t.id} value={t.id} className="bg-slate-900 text-white">

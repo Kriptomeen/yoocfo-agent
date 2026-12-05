@@ -345,11 +345,29 @@ export default function YooCfoWorkspacePage() {
   const handleRetagPayment = async (paymentId: string, ddsCategoryId: number) => {
     if (!activeTenantId) return;
     try {
-      const res = await api.retagPayment(activeTenantId, paymentId, ddsCategoryId);
+      const res = await api.retagPayment(activeTenantId, paymentId, { ddsCategoryId });
       await loadTenantData(activeTenantId, horizonDays);
       showToast(
         "ok",
-        `Правило сохранено в ${res.memory_backend.toUpperCase()} (переразмечено похожих: ${res.retagged_similar_count})`
+        `Статья ДДС сохранена в ${res.memory_backend.toUpperCase()} (переразмечено похожих: ${res.retagged_similar_count})`
+      );
+    } catch (err) {
+      handleError(err);
+    }
+  };
+
+  const handleAssignCounterparty = async (paymentId: string, counterpartySlug: string) => {
+    if (!activeTenantId) return;
+    try {
+      const res = await api.retagPayment(activeTenantId, paymentId, {
+        counterpartySlug,
+      });
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast(
+        "ok",
+        counterpartySlug
+          ? `Контрагент привязан к операции и сохранён в ${res.memory_backend.toUpperCase()}`
+          : "Привязка контрагента снята"
       );
     } catch (err) {
       handleError(err);
@@ -427,7 +445,7 @@ export default function YooCfoWorkspacePage() {
         due_date: next.toISOString().slice(0, 10),
       });
       await loadTenantData(activeTenantId, horizonDays);
-      showToast("ok", `Дата сдвинута на +${days} дн.`);
+      showToast("ok", `Дата сдвинута на ${days > 0 ? `+${days}` : days} дн.`);
     } catch (err) {
       handleError(err);
     } finally {
@@ -435,13 +453,18 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  const handleMarkPaid = async (ob: ObligationOut) => {
+  const handleTogglePaid = async (ob: ObligationOut, isPaid: boolean) => {
     if (!activeTenantId) return;
     setBusyAction(true);
     try {
-      await api.updateObligation(activeTenantId, ob.id, { is_paid: true });
+      await api.updateObligation(activeTenantId, ob.id, { is_paid: isPaid });
       await loadTenantData(activeTenantId, horizonDays);
-      showToast("ok", `Обязательство «${ob.title}» отмечено оплаченным`);
+      showToast(
+        "ok",
+        isPaid
+          ? `Обязательство «${ob.title}» отмечено оплаченным`
+          : `Обязательство «${ob.title}» возвращено в план`
+      );
     } catch (err) {
       handleError(err);
     } finally {
@@ -656,7 +679,9 @@ export default function YooCfoWorkspacePage() {
           key={activeTenantId}
           transactions={transactions}
           categories={categories}
+          counterparties={counterparties}
           onRetagPayment={handleRetagPayment}
+          onAssignCounterparty={handleAssignCounterparty}
           onPreviewRefund={handlePreviewRefund}
           onExecuteRefund={handleExecuteRefund}
           busyAction={busyAction}
@@ -670,7 +695,7 @@ export default function YooCfoWorkspacePage() {
           obligations={obligations}
           onCreateObligation={handleCreateObligation}
           onShiftObligation={handleShiftObligation}
-          onMarkPaid={handleMarkPaid}
+          onTogglePaid={handleTogglePaid}
           onDeleteObligation={handleDeleteObligation}
           busyAction={busyAction}
         />
@@ -693,6 +718,8 @@ export default function YooCfoWorkspacePage() {
         <CounterpartiesScreen
           key={activeTenantId}
           counterparties={counterparties}
+          transactions={transactions}
+          invoices={invoices}
           onCreateCounterparty={handleCreateCounterparty}
           busyAction={busyAction}
         />

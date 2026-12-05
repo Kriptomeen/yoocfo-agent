@@ -247,12 +247,20 @@ async def run_treasurer_chat(
             policy_reason=policy_reason,
         )
 
+    rp = forecast.revenue_plan
     verified_metrics: dict[str, Any] = {
         "starting_balance_rub": f"{forecast.starting_balance:.2f}",
         "safety_buffer_rub": f"{forecast.safety_buffer:.2f}",
         "net_revenue_30d_rub": f"{summary.net_revenue:.2f}",
         "refunds_30d_rub": f"{summary.refunds_total:.2f}",
+        "rescued_gmv_rub": f"{summary.rescued_gmv_rub:.2f}",
         "recoverable_declines_sbp_rub": f"{summary.recoverable_declines_rub:.2f}",
+        "monthly_revenue_target_rub": f"{rp.target_amount:.2f}",
+        "actual_mtd_net_rub": f"{rp.actual_net_to_date:.2f}",
+        "revenue_plan_completion_pct": f"{rp.completion_pct:.2f}",
+        "required_daily_net_rub": f"{rp.required_daily_net:.2f}",
+        "projected_month_end_net_rub": f"{rp.projected_month_end_net:.2f}",
+        "projected_gap_to_target_rub": f"{rp.projected_gap_to_target:.2f}",
         "has_cash_gap": forecast.cash_gap_alert.has_gap,
         "first_gap_date": (
             forecast.cash_gap_alert.first_gap_date.isoformat()
@@ -313,14 +321,23 @@ async def run_treasurer_chat(
             if hitl_draft
             else ""
         )
+        plan_line = (
+            f"План выручки на месяц: **{rp.actual_net_to_date:.2f} ₽** из "
+            f"**{rp.target_amount:.2f} ₽** (**{rp.completion_pct:.1f}%**, нужно "
+            f"**{rp.required_daily_net:.2f} ₽/день**)."
+        )
         answer_text = (
             f"Текущий остаток: **{forecast.starting_balance:.2f} ₽**, чистая выручка за 30 дней: "
             f"**{summary.net_revenue:.2f} ₽**, доступно к дожиму СБП: "
-            f"**{summary.recoverable_declines_rub:.2f} ₽**.\n\n{gap_line}{draft_line}"
+            f"**{summary.recoverable_declines_rub:.2f} ₽**.\n\n"
+            f"{plan_line}\n\n{gap_line}{draft_line}"
         )
         cited = [
             f"Остаток: {forecast.starting_balance:.2f} ₽",
-            f"Net 30д: {summary.net_revenue:.2f} ₽",
+            (
+                f"План мес.: {rp.completion_pct:.1f}% "
+                f"({rp.actual_net_to_date:.2f} / {rp.target_amount:.2f} ₽)"
+            ),
             f"Дефицит: {forecast.cash_gap_alert.max_deficit_amount:.2f} ₽",
         ]
 

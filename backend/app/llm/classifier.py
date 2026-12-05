@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.llm.gigachat_client import GigaChatClient
 from app.llm.prompts import DDSClassificationBatch, build_dds_classifier_messages
-from app.memory.protocol import DOMAIN_DDS_TAXONOMY, MemoryProvider
-from app.models.db import DdsCategory, PaymentCache, Tenant
+from app.memory.protocol import DOMAIN_COUNTERPARTY, DOMAIN_DDS_TAXONOMY, MemoryProvider
+from app.models.db import Counterparty, DdsCategory, PaymentCache, Tenant
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,27 @@ def _slugify_counterparty(raw: str | None) -> str:
         return "client"
     tokens = re.findall(r"[A-Za-zА-Яа-яЁё0-9]+", raw.lower())
     return "_".join(tokens[:4])[:120] or "client"
+
+
+def _match_directory_counterparty(
+    description: str | None, counterparties: list[Counterparty]
+) -> str | None:
+    """Match a payment description against known tenant counterparties directory."""
+    if not description or not counterparties:
+        return None
+    low = description.lower()
+    for cp in counterparties:
+        if cp.slug.lower() in low:
+            return cp.slug
+        # Match significant tokens from counterparty name (e.g. 'vip', 'python', surname)
+        tokens = [
+            tok
+            for tok in re.findall(r"[A-Za-zА-Яа-яЁё0-9]{3,}", cp.name.lower())
+            if tok not in ("ооо", "ип", "клиент", "пакет", "поток", "курс", "годовой")
+        ]
+        if any(tok in low for tok in tokens):
+            return cp.slug
+    return None
 
 
 def _keyword_match_category(
@@ -74,6 +95,9 @@ async def classify_untagged_payments(
 
     cat_by_code = {c.code: c for c in categories}
     default_cat = next((c for c in categories if c.is_default), categories[0])
+    known_cps = list(
+        db.scalars(select(Counterparty).where(Counterparty.tenant_id == tenant.id)).all()
+    )
 
     # Build lookup of already-classified normalized_desc_hash values for zero-cost reuse
     classified_rows = list(
@@ -99,6 +123,18 @@ async def classify_untagged_payments(
         ).all()
     )
     if not untagged:
+        if known_cps:
+            known_slugs = {cp.slug for cp in known_cps}
+            changed = False
+            for row in classified_rows:
+                if row.classified_by == "manual_cfo" or row.counterparty_slug in known_slugs:
+                    continue
+                dir_cp = _match_directory_counterparty(row.description, known_cps)
+                if dir_cp:
+                    row.counterparty_slug = dir_cp
+                    changed = True
+            if changed:
+                db.commit()
         return ClassificationStats()
 
     stats = ClassificationStats()
@@ -197,10 +233,20 @@ async def classify_untagged_payments(
         matched_cat, kind = _keyword_match_category(p.description, categories)
         chosen = matched_cat or default_cat
         p.dds_category_id = chosen.id
-        p.counterparty_slug = p.counterparty_slug or _slugify_counterparty(p.description)
+        dir_cp = _match_directory_counterparty(p.description, known_cps)
+        p.counterparty_slug = p.counterparty_slug or dir_cp or _slugify_counterparty(p.description)
         p.classification_confidence = Decimal("0.800" if kind == "keyword" else "0.500")
         p.classified_by = "cache_rule"
         stats.newly_classified += 1
+
+    # Also attach known directory counterparties to payments that still hold auto-generated slugs
+    if known_cps:
+        known_slugs = {cp.slug for cp in known_cps}
+        for p in untagged:
+            if p.counterparty_slug not in known_slugs:
+                dir_cp = _match_directory_counterparty(p.description, known_cps)
+                if dir_cp:
+                    p.counterparty_slug = dir_cp
 
     db.commit()
     return stats
@@ -212,29 +258,32 @@ async def retag_payment_and_memorize(
     tenant: Tenant,
     memory_provider: MemoryProvider,
     payment_id: str,
-    dds_category_id: int,
+    dds_category_id: int | None = None,
     apply_to_similar: bool = True,
     counterparty_slug: str | None = None,
 ) -> RetagResult:
-    """1-click CFO manual retag that learns permanently into tenant MemoryProvider."""
+    """1-click CFO manual retag (DDS category and/or counterparty) with permanent learning."""
     payment = db.get(PaymentCache, (tenant.id, payment_id))
     if payment is None:
         raise ValueError(f"Payment {payment_id} not found for tenant {tenant.id}.")
 
-    category = db.scalar(
-        select(DdsCategory).where(
-            DdsCategory.id == dds_category_id,
-            DdsCategory.tenant_id == tenant.id,
+    category: DdsCategory | None = None
+    if dds_category_id is not None:
+        category = db.scalar(
+            select(DdsCategory).where(
+                DdsCategory.id == dds_category_id,
+                DdsCategory.tenant_id == tenant.id,
+            )
         )
-    )
-    if category is None:
-        raise ValueError(f"DDS category {dds_category_id} not found for tenant {tenant.id}.")
+        if category is None:
+            raise ValueError(f"DDS category {dds_category_id} not found for tenant {tenant.id}.")
+        payment.dds_category_id = category.id
+        payment.classified_by = "manual_cfo"
+        payment.classification_confidence = Decimal("1.000")
 
-    payment.dds_category_id = category.id
-    payment.classified_by = "manual_cfo"
-    payment.classification_confidence = Decimal("1.000")
-    if counterparty_slug:
-        payment.counterparty_slug = counterparty_slug.strip()[:128]
+    clean_cp = counterparty_slug.strip()[:128] if counterparty_slug is not None else None
+    if clean_cp is not None:
+        payment.counterparty_slug = clean_cp or None
 
     retagged_similar = 0
     if apply_to_similar and payment.normalized_desc_hash:
@@ -248,25 +297,40 @@ async def retag_payment_and_memorize(
             ).all()
         )
         for sp in similar:
-            sp.dds_category_id = category.id
-            sp.classified_by = "manual_cfo"
-            sp.classification_confidence = Decimal("1.000")
-            if counterparty_slug:
-                sp.counterparty_slug = counterparty_slug.strip()[:128]
+            if category is not None:
+                sp.dds_category_id = category.id
+                sp.classified_by = "manual_cfo"
+                sp.classification_confidence = Decimal("1.000")
+            if clean_cp is not None:
+                sp.counterparty_slug = clean_cp or None
             retagged_similar += 1
 
     pattern = payment.normalized_desc or (payment.description or payment.id).lower()
-    rule_text = (
-        f"Правило CFO (ДДС): платежи с шаблоном '{pattern}' относить к статье "
-        f"'{category.name}' (code={category.code})."
-    )
-    await memory_provider.memorize(
-        tenant_workspace=tenant.workspace_path,
-        domain=DOMAIN_DDS_TAXONOMY,
-        topic=category.code,
-        text=rule_text,
-        immediate_flush=True,
-    )
+    if category is not None:
+        rule_text = (
+            f"Правило CFO (ДДС): платежи с шаблоном '{pattern}' относить к статье "
+            f"'{category.name}' (code={category.code})."
+        )
+        await memory_provider.memorize(
+            tenant_workspace=tenant.workspace_path,
+            domain=DOMAIN_DDS_TAXONOMY,
+            topic=category.code,
+            text=rule_text,
+            immediate_flush=True,
+        )
+    elif clean_cp:
+        rule_text = (
+            f"Контрагент '{clean_cp}' привязан к операциям с шаблоном '{pattern}'."
+        )
+        await memory_provider.memorize(
+            tenant_workspace=tenant.workspace_path,
+            domain=DOMAIN_COUNTERPARTY,
+            topic=clean_cp,
+            text=rule_text,
+            immediate_flush=True,
+        )
+    else:
+        rule_text = "Привязка контрагента очищена."
     db.commit()
 
     return RetagResult(

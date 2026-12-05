@@ -144,7 +144,7 @@ async def sync_tenant_from_mcp(
     tenant.mcp_capabilities_json = caps.available_tools
 
     # 2. Cursor-paginated payments sync
-    # Preload invoice -> (source_action_item_id, counterparty_slug) map to preserve attribution
+    # Preload invoice -> (source_action_item_id, counterparty_slug, description) map
     linked_inv_rows = list(
         db.scalars(
             select(InvoiceCache).where(
@@ -153,8 +153,8 @@ async def sync_tenant_from_mcp(
             )
         ).all()
     )
-    inv_attr_by_pid: dict[str, tuple[int | None, str | None]] = {
-        inv.linked_payment_id: (inv.source_action_item_id, inv.counterparty_slug)
+    inv_attr_by_pid: dict[str, tuple[int | None, str | None, str | None]] = {
+        inv.linked_payment_id: (inv.source_action_item_id, inv.counterparty_slug, inv.description)
         for inv in linked_inv_rows
         if inv.linked_payment_id
     }
@@ -175,13 +175,14 @@ async def sync_tenant_from_mcp(
             amt_obj = raw.get("amount") or {}
             amt_val = q_money(Decimal(str(amt_obj.get("value", "0.00"))))
             amt_cur = str(amt_obj.get("currency", tenant.currency))[:3]
-            desc = str(raw["description"])[:255] if raw.get("description") else None
+            inv_action_id, inv_cp_slug, inv_desc = inv_attr_by_pid.get(pid, (None, None, None))
+            desc_raw = str(raw["description"])[:255] if raw.get("description") else None
+            desc = desc_raw or (inv_desc[:255] if inv_desc else None)
             norm_desc, norm_hash = normalize_description(desc)
             pm_type, pm_id = _extract_payment_method(raw)
             cancel_reason = _extract_cancellation_reason(raw)
             conf_url = _extract_confirmation_url(raw)
             created_at = _parse_iso_dt(raw.get("created_at"))
-            inv_action_id, inv_cp_slug = inv_attr_by_pid.get(pid, (None, None))
 
             existing = seen_payments.get(pid) or db.get(PaymentCache, (tenant.id, pid))
             if existing is None:
@@ -208,6 +209,10 @@ async def sync_tenant_from_mcp(
             else:
                 existing.status = str(raw.get("status", existing.status))
                 existing.amount_value = amt_val
+                if not existing.description and desc:
+                    existing.description = desc
+                    existing.normalized_desc = norm_desc
+                    existing.normalized_desc_hash = norm_hash
                 existing.payment_method = pm_type or existing.payment_method
                 existing.payment_method_id = pm_id or existing.payment_method_id
                 existing.cancellation_reason = cancel_reason or existing.cancellation_reason
@@ -314,6 +319,33 @@ async def sync_tenant_from_mcp(
                     inv.linked_payment_status = str(p_details["status"])
             inv.synced_at = utc_now()
             invoices_refreshed += 1
+
+    # 5. Backfill invoice description / counterparty / action attribution onto linked PaymentCache
+    all_linked_invoices = list(
+        db.scalars(
+            select(InvoiceCache).where(
+                InvoiceCache.tenant_id == tenant.id,
+                InvoiceCache.linked_payment_id.is_not(None),
+            )
+        ).all()
+    )
+    for inv in all_linked_invoices:
+        if not inv.linked_payment_id:
+            continue
+        linked_pay = seen_payments.get(inv.linked_payment_id) or db.get(
+            PaymentCache, (tenant.id, inv.linked_payment_id)
+        )
+        if linked_pay is None:
+            continue
+        if not linked_pay.description and inv.description:
+            linked_pay.description = inv.description[:255]
+            n_desc, n_hash = normalize_description(linked_pay.description)
+            linked_pay.normalized_desc = n_desc
+            linked_pay.normalized_desc_hash = n_hash
+        if not linked_pay.counterparty_slug and inv.counterparty_slug:
+            linked_pay.counterparty_slug = inv.counterparty_slug
+        if linked_pay.source_action_item_id is None and inv.source_action_item_id is not None:
+            linked_pay.source_action_item_id = inv.source_action_item_id
 
     tenant.last_synced_at = utc_now()
     db.commit()

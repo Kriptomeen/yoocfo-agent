@@ -172,7 +172,11 @@ export const api = {
     );
   },
 
-  retagPayment: (tenantId: string, paymentId: string, ddsCategoryId: number) =>
+  retagPayment: (
+    tenantId: string,
+    paymentId: string,
+    payload: { ddsCategoryId?: number | null; counterpartySlug?: string | null }
+  ) =>
     requestJson<{
       updated_payment_id: string;
       retagged_similar_count: number;
@@ -180,7 +184,11 @@ export const api = {
       memory_backend: string;
     }>(`/api/v1/tenants/${tenantId}/payments/${paymentId}/category`, {
       method: "PATCH",
-      body: JSON.stringify({ dds_category_id: ddsCategoryId, apply_to_similar: true }),
+      body: JSON.stringify({
+        dds_category_id: payload.ddsCategoryId ?? null,
+        counterparty_slug: payload.counterpartySlug,
+        apply_to_similar: true,
+      }),
     }),
 
   listObligations: (tenantId: string) =>

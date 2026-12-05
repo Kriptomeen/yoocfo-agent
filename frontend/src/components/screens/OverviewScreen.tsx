@@ -92,7 +92,7 @@ export function OverviewScreen({
     activePlan && activePlan.items.length > 0 && activePlan.llm_summary
       ? humanizeFinancialText(activePlan.llm_summary)
       : hasGap && forecast
-        ? `Дефицит ${formatRub(forecast.cash_gap_alert.max_deficit_amount)} ожидается ${formatShortDate(forecast.cash_gap_alert.first_gap_date)}. Агент автоматически отслеживает просроченные счета и технические отказы карт для дожима через СБП.`
+        ? `Дефицит ${formatRub(forecast.cash_gap_alert.max_deficit_amount)} ожидается ${formatShortDate(forecast.cash_gap_alert.first_gap_date).replace(/\.$/, "")}. Агент автоматически отслеживает просроченные счета и технические отказы карт для дожима через СБП.`
         : "Агент мониторит прогноз остатка, технические отказы карт и просроченные счета с учётом правил CFO.";
 
   return (
@@ -166,7 +166,14 @@ export function OverviewScreen({
 
         <div className="card-surface relative overflow-hidden p-5 flex flex-col justify-between">
           <div className="absolute top-0 left-0 right-0 h-[3px] bg-sky-500" />
-          <div className="text-xs font-medium text-slate-500">Чистая выручка (Net)</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-medium text-slate-500">Чистая выручка (Net)</div>
+            {forecast && toNumber(forecast.revenue_plan.target_amount) > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold tabular-nums whitespace-nowrap">
+                План {Math.round(toNumber(forecast.revenue_plan.completion_pct))}%
+              </span>
+            )}
+          </div>
           <div className="mt-2 font-bold text-2xl tracking-tight text-slate-900 tabular-nums whitespace-nowrap">
             {formatRub(analytics?.net_revenue ?? 0)}
           </div>

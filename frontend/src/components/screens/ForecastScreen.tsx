@@ -36,6 +36,7 @@ export function ForecastScreen({
   busyAction,
 }: ForecastScreenProps) {
   const [recoveryRatePct, setRecoveryRatePct] = useState<number>(60);
+  const [customDeclinesBase, setCustomDeclinesBase] = useState<number | null>(null);
 
   const seriesData = useMemo(
     () =>
@@ -71,11 +72,20 @@ export function ForecastScreen({
     value: toNumber(c.amount),
   }));
 
-  const recoverableTotal = toNumber(analytics?.recoverable_declines_rub);
-  const projectedMonthlyGmv = Math.round((recoverableTotal * recoveryRatePct) / 100);
+  const actualRecoverable = toNumber(analytics?.recoverable_declines_rub);
+  const isSimulatedBase = customDeclinesBase !== null || actualRecoverable <= 0;
+  const effectiveDeclinesBase =
+    customDeclinesBase !== null
+      ? customDeclinesBase
+      : actualRecoverable > 0
+        ? actualRecoverable
+        : 150000;
+  const projectedMonthlyGmv = Math.round((effectiveDeclinesBase * recoveryRatePct) / 100);
   const projectedAnnualGmv = projectedMonthlyGmv * 12;
 
   const planPct = Math.min(100, Math.max(0, toNumber(forecast?.revenue_plan.completion_pct)));
+  const projectedEom = toNumber(forecast?.revenue_plan.projected_month_end_net);
+  const projectedGap = toNumber(forecast?.revenue_plan.projected_gap_to_target);
 
   return (
     <div className="space-y-5">
@@ -94,6 +104,14 @@ export function ForecastScreen({
               · Нужно:{" "}
               <span className="font-semibold text-slate-700 tabular-nums">
                 {formatRub(forecast?.revenue_plan.required_daily_net ?? 0, true)}/день
+              </span>{" "}
+              · Прогноз к концу мес.:{" "}
+              <span
+                className={`font-semibold tabular-nums ${
+                  projectedGap >= 0 ? "text-emerald-700" : "text-amber-700"
+                }`}
+              >
+                {formatRub(projectedEom, true)}
               </span>
             </p>
           </div>
@@ -264,16 +282,79 @@ export function ForecastScreen({
       {/* Incremental GMV Recovery Calculator + Benchmark */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         <div className="card-surface p-5 space-y-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Калькулятор спасённого GMV через СБП
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display font-bold text-sm text-slate-900">
+                  Калькулятор спасённого GMV через СБП
+                </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                    isSimulatedBase
+                      ? "bg-amber-50 text-amber-800 border border-amber-200"
+                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  }`}
+                >
+                  {isSimulatedBase ? "Симуляция масштаба" : "Факт из ЮKassa"}
+                </span>
+              </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Дожим технических отказов карт — прямой рост оборота магазина и ЮKassa
               </p>
             </div>
             <Zap className="w-5 h-5 shrink-0" style={{ color: "var(--accent)" }} />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">База технических отказов карт / мес:</span>
+              <div className="flex items-center gap-1.5">
+                {actualRecoverable > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomDeclinesBase(null)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
+                      customDeclinesBase === null
+                        ? "badge-accent"
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    Факт ({Math.round(actualRecoverable / 1000)}k)
+                  </button>
+                )}
+                {[150000, 500000].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCustomDeclinesBase(preset)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
+                      effectiveDeclinesBase === preset && isSimulatedBase
+                        ? "badge-accent"
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {preset / 1000}k ₽
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="range"
+              min={10000}
+              max={1000000}
+              step={5000}
+              value={effectiveDeclinesBase}
+              onChange={(e) => setCustomDeclinesBase(Number(e.target.value))}
+              className="w-full"
+              style={{ accentColor: "var(--accent)" }}
+            />
+            <div className="flex justify-between text-[11px] text-slate-500 tabular-nums">
+              <span>10 000 ₽</span>
+              <span className="font-semibold text-slate-800">
+                База отказов: {formatRub(effectiveDeclinesBase)}/мес
+              </span>
+              <span>1 000 000 ₽</span>
+            </div>
           </div>
 
           <div>

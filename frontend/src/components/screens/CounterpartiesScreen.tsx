@@ -1,18 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Plus, Users } from "lucide-react";
-import { formatCounterpartyRole, formatPct } from "@/lib/format";
-import type { CounterpartyOut } from "@/lib/types";
+import { formatCounterpartyRole, formatPct, formatRub, toNumber } from "@/lib/format";
+import type { CounterpartyOut, InvoiceOut, TransactionRow } from "@/lib/types";
 
 interface CounterpartiesScreenProps {
   counterparties: CounterpartyOut[];
+  transactions: TransactionRow[];
+  invoices: InvoiceOut[];
   onCreateCounterparty: (payload: Record<string, unknown>) => Promise<boolean>;
   busyAction: boolean;
 }
 
 export function CounterpartiesScreen({
   counterparties,
+  transactions,
+  invoices,
   onCreateCounterparty,
   busyAction,
 }: CounterpartiesScreenProps) {
@@ -21,6 +25,27 @@ export function CounterpartiesScreen({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [inn, setInn] = useState("");
+
+  const statsBySlug = useMemo(() => {
+    const map = new Map<string, { count: number; total: number; paidTotal: number }>();
+    const touch = (slug: string | null | undefined, amt: number, isPaid: boolean) => {
+      if (!slug) return;
+      const prev = map.get(slug) ?? { count: 0, total: 0, paidTotal: 0 };
+      prev.count += 1;
+      prev.total += amt;
+      if (isPaid) prev.paidTotal += amt;
+      map.set(slug, prev);
+    };
+    for (const tx of transactions) {
+      touch(tx.counterparty_slug, toNumber(tx.amount_value), tx.status === "succeeded");
+    }
+    const txIds = new Set(transactions.map((t) => t.id));
+    for (const inv of invoices) {
+      if (inv.linked_payment_id && txIds.has(inv.linked_payment_id)) continue;
+      touch(inv.counterparty_slug, toNumber(inv.amount_value), inv.status === "succeeded");
+    }
+    return map;
+  }, [transactions, invoices]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,43 +81,62 @@ export function CounterpartiesScreen({
                 <th className="py-2.5 pr-3">Контрагент</th>
                 <th className="py-2.5 px-3">Роль</th>
                 <th className="py-2.5 px-3">Контакт для чека 54-ФЗ</th>
+                <th className="py-2.5 px-3">Операции и оборот</th>
                 <th className="py-2.5 pl-3 text-right">Баз. скидка</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {counterparties.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-10 text-center text-slate-400">
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
                     Добавьте клиента справа, чтобы чеки 54-ФЗ уходили на его персональный email или
                     телефон.
                   </td>
                 </tr>
               ) : (
-                counterparties.map((cp) => (
-                  <tr key={cp.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 pr-3">
-                      <div className="font-semibold text-slate-900">{cp.name}</div>
-                      {cp.inn && (
+                counterparties.map((cp) => {
+                  const st = statsBySlug.get(cp.slug);
+                  return (
+                    <tr key={cp.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 pr-3">
+                        <div className="font-semibold text-slate-900">{cp.name}</div>
                         <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                          ИНН {cp.inn}
+                          <span className="font-mono text-[10px] text-slate-400">{cp.slug}</span>
+                          {cp.inn ? ` · ИНН ${cp.inn}` : ""}
                         </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium whitespace-nowrap">
-                        {formatCounterpartyRole(cp.role)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-700 tabular-nums">
-                      {cp.email || cp.phone || (
-                        <span className="text-slate-400">Резервный email кассы</span>
-                      )}
-                    </td>
-                    <td className="py-3 pl-3 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                      {formatPct(cp.default_discount_pct)}
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium whitespace-nowrap">
+                          {formatCounterpartyRole(cp.role)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 tabular-nums">
+                        {cp.email || cp.phone || (
+                          <span className="text-slate-400">Резервный email кассы</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap tabular-nums">
+                        {st && st.count > 0 ? (
+                          <div>
+                            <div className="font-semibold text-slate-900">
+                              {formatRub(st.paidTotal > 0 ? st.paidTotal : st.total)}
+                            </div>
+                            <div className="text-[11px] text-emerald-700">
+                              Привязано операций: {st.count}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            Привяжите в «Операциях»
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pl-3 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatPct(cp.default_discount_pct)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

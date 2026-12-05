@@ -10,12 +10,14 @@ import {
   formatRub,
   toNumber,
 } from "@/lib/format";
-import type { DdsCategoryOut, TransactionRow } from "@/lib/types";
+import type { CounterpartyOut, DdsCategoryOut, TransactionRow } from "@/lib/types";
 
 interface OperationsScreenProps {
   transactions: TransactionRow[];
   categories: DdsCategoryOut[];
+  counterparties: CounterpartyOut[];
   onRetagPayment: (paymentId: string, ddsCategoryId: number) => Promise<void>;
+  onAssignCounterparty: (paymentId: string, counterpartySlug: string) => Promise<void>;
   onPreviewRefund: (paymentId: string, amount: string, reason: string) => Promise<Record<string, unknown> | null>;
   onExecuteRefund: (paymentId: string, amount: string, reason: string) => Promise<Record<string, unknown> | null>;
   busyAction: boolean;
@@ -24,7 +26,9 @@ interface OperationsScreenProps {
 export function OperationsScreen({
   transactions,
   categories,
+  counterparties,
   onRetagPayment,
+  onAssignCounterparty,
   onPreviewRefund,
   onExecuteRefund,
   busyAction,
@@ -46,19 +50,27 @@ export function OperationsScreen({
   const activePayId = selectedPayId || succeededPayments[0]?.id || "";
   const activePay = succeededPayments.find((p) => p.id === activePayId) ?? null;
 
+  const cpBySlug = useMemo(() => {
+    const map = new Map<string, CounterpartyOut>();
+    for (const cp of counterparties) map.set(cp.slug, cp);
+    return map;
+  }, [counterparties]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (statusFilter !== "all" && tx.status !== statusFilter) return false;
       if (!q) return true;
+      const cpName = tx.counterparty_slug ? (cpBySlug.get(tx.counterparty_slug)?.name ?? tx.counterparty_slug) : "";
       return (
         (tx.description ?? "").toLowerCase().includes(q) ||
         tx.id.toLowerCase().includes(q) ||
         tx.amount_value.includes(q) ||
-        tx.dds_category_name.toLowerCase().includes(q)
+        tx.dds_category_name.toLowerCase().includes(q) ||
+        cpName.toLowerCase().includes(q)
       );
     });
-  }, [transactions, search, statusFilter]);
+  }, [transactions, search, statusFilter, cpBySlug]);
 
   const paidNum = toNumber(activePay?.amount_value);
   const refundedNum = toNumber(activePay?.refunded_amount);
@@ -122,6 +134,7 @@ export function OperationsScreen({
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 font-medium">
                 <th className="py-2.5 pr-2">Операция и дата</th>
+                <th className="py-2.5 px-2">Контрагент</th>
                 <th className="py-2.5 px-2">Статья ДДС</th>
                 <th className="py-2.5 px-2">Статус</th>
                 <th className="py-2.5 pl-2 text-right">Сумма</th>
@@ -130,59 +143,89 @@ export function OperationsScreen({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-10 text-center text-slate-400">
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
                     Операций по выбранному фильтру не найдено
                   </td>
                 </tr>
               ) : (
-                filtered.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 pr-2 max-w-[240px]">
-                      <div className="font-medium text-slate-900 line-clamp-2 leading-snug">
-                        {tx.description || tx.id.slice(0, 14)}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                        {formatDateTime(tx.created_at)} · {formatPaymentMethod(tx.payment_method)}
-                        {tx.cancellation_reason
-                          ? ` · ${formatCancelReason(tx.cancellation_reason)}`
-                          : ""}
-                      </div>
-                    </td>
-                    <td className="py-3 px-2 w-[156px]">
-                      <select
-                        value={tx.dds_category_id ?? ""}
-                        onChange={(e) => {
-                          const cid = Number(e.target.value);
-                          if (cid > 0) void onRetagPayment(tx.id, cid);
-                        }}
-                        className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
-                      >
-                        <option value="">Без категории</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
+                filtered.map((tx) => {
+                  const linkedCp = tx.counterparty_slug ? cpBySlug.get(tx.counterparty_slug) : undefined;
+                  const displayTitle =
+                    tx.description?.trim() || `Платёж по счёту ЮKassa #${tx.id.slice(0, 8)}`;
+                  return (
+                    <tr key={tx.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 pr-2 max-w-[230px]">
+                        <div className="font-medium text-slate-900 line-clamp-2 leading-snug">
+                          {displayTitle}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          {formatDateTime(tx.created_at)} · {formatPaymentMethod(tx.payment_method)}
+                          {tx.cancellation_reason
+                            ? ` · ${formatCancelReason(tx.cancellation_reason)}`
+                            : ""}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 w-[160px]">
+                        <select
+                          aria-label="Контрагент"
+                          value={linkedCp ? linkedCp.slug : ""}
+                          onChange={(e) => void onAssignCounterparty(tx.id, e.target.value)}
+                          className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
+                        >
+                          <option value="">
+                            {tx.counterparty_slug && !linkedCp
+                              ? `Авто: ${tx.counterparty_slug.slice(0, 14)}`
+                              : "Не привязан"}
                           </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-2 whitespace-nowrap">
-                      <span
-                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                          tx.status === "succeeded"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : tx.status === "canceled"
-                              ? "bg-rose-50 text-rose-700"
-                              : "bg-amber-50 text-amber-700"
-                        }`}
-                      >
-                        {formatPaymentStatus(tx.status)}
-                      </span>
-                    </td>
-                    <td className="py-3 pl-2 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
-                      {formatRub(tx.amount_value)}
-                    </td>
-                  </tr>
-                ))
+                          {counterparties.map((cp) => (
+                            <option key={cp.id} value={cp.slug}>
+                              {cp.name}
+                            </option>
+                          ))}
+                        </select>
+                        {linkedCp && (linkedCp.email || linkedCp.phone) && (
+                          <div className="text-[10px] text-emerald-700 mt-0.5 truncate">
+                            54-ФЗ: {linkedCp.email || linkedCp.phone}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-2 w-[150px]">
+                        <select
+                          aria-label="Статья ДДС"
+                          value={tx.dds_category_id ?? ""}
+                          onChange={(e) => {
+                            const cid = Number(e.target.value);
+                            if (cid > 0) void onRetagPayment(tx.id, cid);
+                          }}
+                          className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
+                        >
+                          <option value="">Без категории</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3 px-2 whitespace-nowrap">
+                        <span
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                            tx.status === "succeeded"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : tx.status === "canceled"
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          {formatPaymentStatus(tx.status)}
+                        </span>
+                      </td>
+                      <td className="py-3 pl-2 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRub(tx.amount_value)}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

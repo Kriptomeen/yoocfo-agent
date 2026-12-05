@@ -27,7 +27,7 @@ from app.models.db import (
     utc_now,
 )
 from app.security.policy_guard import PolicyGuard, PolicyViolationError
-from app.services.sync_service import record_audit_log
+from app.services.sync_service import normalize_description, record_audit_log
 
 logger = logging.getLogger(__name__)
 
@@ -480,6 +480,11 @@ async def verify_action_plan_payments(
             else:
                 existing_pay.status = "succeeded"
                 existing_pay.amount_value = item.final_amount
+                if not existing_pay.description and item.description:
+                    existing_pay.description = item.description[:255]
+                    n_desc, n_hash = normalize_description(existing_pay.description)
+                    existing_pay.normalized_desc = n_desc
+                    existing_pay.normalized_desc_hash = n_hash
                 if existing_pay.source_action_item_id is None:
                     existing_pay.source_action_item_id = item.id
                 if not existing_pay.counterparty_slug:

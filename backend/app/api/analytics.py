@@ -28,7 +28,7 @@ class SyncRequest(BaseModel):
 
 
 class RetagPaymentRequest(BaseModel):
-    dds_category_id: int
+    dds_category_id: int | None = None
     apply_to_similar: bool = True
     counterparty_slug: str | None = Field(default=None, max_length=128)
 

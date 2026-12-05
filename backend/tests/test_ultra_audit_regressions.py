@@ -533,3 +533,47 @@ async def test_ua28_ua32_memory_forget_and_pii_card_regex() -> None:
 
     masked = mask_pii_152fz("Оплата картой 4276 3800 1234 5678 за курс")
     assert "<CARD> за курс" in masked
+
+
+def test_counterparty_linking_and_revenue_plan_in_advisor(tmp_path: Path) -> None:
+    """Counterparty-only PATCH works and advisor cites monthly revenue plan metrics."""
+    app, client = _make_app(tmp_path, "cp_plan")
+    tid = client.post(
+        "/api/v1/tenants",
+        json={
+            "name": "Plan & CP Store",
+            "mcp_token": "tok_cpplan_123456",
+            "opening_balance": "200000.00",
+            "monthly_revenue_target": "1500000.00",
+        },
+    ).json()["tenant"]["id"]
+
+    with app.state.container.session_factory() as db:
+        db.add(
+            PaymentCache(
+                tenant_id=tid,
+                id="pay_cp_1",
+                status="succeeded",
+                amount_value=Decimal("65000.00"),
+                description="Оплата пакета VIP",
+                created_at=utc_now(),
+            )
+        )
+        db.commit()
+
+    retag = client.patch(
+        f"/api/v1/tenants/{tid}/payments/pay_cp_1/category",
+        json={"counterparty_slug": "vip_anna", "apply_to_similar": True},
+    )
+    assert retag.status_code == 200
+    txs = client.get(f"/api/v1/tenants/{tid}/transactions").json()["items"]
+    assert txs[0]["counterparty_slug"] == "vip_anna"
+
+    chat = client.post(
+        f"/api/v1/tenants/{tid}/chat",
+        json={"message": "Как мы идём по месячному плану выручки?"},
+    )
+    assert chat.status_code == 200
+    body = chat.json()
+    assert body["hitl_draft"] is None
+    assert "1500000.00" in body["answer_markdown"]
