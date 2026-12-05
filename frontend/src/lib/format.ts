@@ -1,9 +1,21 @@
-export function formatRub(value: string | number | null | undefined): string {
+export function formatRub(value: string | number | null | undefined, roundWhole = false): string {
   const num = typeof value === "number" ? value : Number(value ?? 0);
   if (!Number.isFinite(num)) return "0 ₽";
+  const hasCents = !roundWhole && Math.abs(num % 1) > 0.001;
   return `${new Intl.NumberFormat("ru-RU", {
-    maximumFractionDigits: Math.abs(num % 1) > 0.001 ? 2 : 0,
-  }).format(num)} ₽`;
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  }).format(roundWhole ? Math.round(num) : num)} ₽`;
+}
+
+export function formatPct(value: string | number | null | undefined): string {
+  const num = typeof value === "number" ? value : Number(value ?? 0);
+  if (!Number.isFinite(num)) return "0%";
+  const isWhole = Math.abs(num % 1) < 0.005;
+  return `${new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: isWhole ? 0 : 1,
+    maximumFractionDigits: isWhole ? 0 : 2,
+  }).format(num)}%`;
 }
 
 export function formatShortDate(iso: string | null | undefined): string {
@@ -13,6 +25,17 @@ export function formatShortDate(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("ru-RU", {
     day: "2-digit",
     month: "short",
+  }).format(d);
+}
+
+export function formatFullDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   }).format(d);
 }
 
@@ -31,6 +54,143 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function toNumber(val: string | number | null | undefined): number {
   const n = typeof val === "number" ? val : Number(val ?? 0);
   return Number.isFinite(n) ? n : 0;
+}
+
+export function formatPaymentStatus(status: string): string {
+  switch (status) {
+    case "succeeded":
+      return "Оплачен";
+    case "pending":
+      return "Ожидает оплаты";
+    case "waiting_for_capture":
+      return "Ожидает списания";
+    case "canceled":
+      return "Отменён";
+    default:
+      return status;
+  }
+}
+
+export function formatPlanStatus(status: string): string {
+  switch (status) {
+    case "draft_auto":
+      return "Черновик плана";
+    case "pending_approval":
+      return "Ждёт одобрения";
+    case "approved":
+      return "Одобрен";
+    case "executed":
+      return "Исполнен";
+    case "closed":
+      return "Закрыт";
+    default:
+      return status;
+  }
+}
+
+export function formatExecutionStatus(status: string): string {
+  switch (status) {
+    case "queued":
+      return "Готов к отправке";
+    case "executing":
+      return "Выполняется";
+    case "created":
+      return "Ссылка создана";
+    case "paid":
+      return "Оплачен";
+    case "failed":
+      return "Ошибка";
+    case "skipped":
+      return "Пропущен";
+    default:
+      return status;
+  }
+}
+
+export function formatActionKind(kind: string): string {
+  switch (kind) {
+    case "create_invoice":
+      return "Счёт ЮKassa";
+    case "create_payment":
+      return "Ссылка СБП";
+    case "create_refund":
+      return "Возврат";
+    default:
+      return kind;
+  }
+}
+
+export function formatRecurrence(rec: string): string {
+  switch (rec) {
+    case "once":
+      return "Разовый";
+    case "weekly":
+      return "Еженедельно";
+    case "monthly":
+      return "Ежемесячно";
+    default:
+      return rec;
+  }
+}
+
+export function formatCounterpartyRole(role: string): string {
+  switch (role) {
+    case "buyer":
+      return "Покупатель";
+    case "supplier":
+      return "Поставщик";
+    case "both":
+      return "Клиент / Поставщик";
+    default:
+      return role;
+  }
+}
+
+export function formatPaymentMethod(method: string | null | undefined): string {
+  switch (method) {
+    case "bank_card":
+      return "Банковская карта";
+    case "sbp":
+      return "СБП";
+    case "yoo_money":
+      return "ЮMoney";
+    case "sberbank":
+      return "SberPay";
+    case "tinkoff_bank":
+      return "T-Pay";
+    default:
+      return "ЮKassa";
+  }
+}
+
+export function formatCancelReason(reason: string | null | undefined): string {
+  if (!reason) return "";
+  switch (reason) {
+    case "3d_secure_failed":
+      return "Сбой 3-D Secure";
+    case "card_expired":
+      return "Истёк срок карты";
+    case "insufficient_funds":
+      return "Недостаточно средств";
+    case "expired_on_confirmation":
+      return "Истёк срок оплаты";
+    default:
+      return reason;
+  }
+}
+
+/**
+ * Humanize raw backend amounts ("243000.00 RUB" / "265000.00 ₽") and ISO dates ("2026-12-10")
+ * in agent summaries and AI chat responses for consistent Russian financial typography.
+ */
+export function humanizeFinancialText(text: string): string {
+  let out = text.replace(/(\d+(?:\.\d{1,2})?)\s*(?:RUB|₽)/g, (_m, numStr: string) =>
+    formatRub(numStr)
+  );
+  out = out.replace(/\b(20\d{2}-\d{2}-\d{2})\b/g, (_m, isoDate: string) =>
+    formatFullDate(isoDate)
+  );
+  return out;
 }
 
 export function exportTransactionsCsv(
@@ -53,9 +213,9 @@ export function exportTransactionsCsv(
       [
         r.id,
         r.created_at,
-        r.status,
+        formatPaymentStatus(r.status),
         r.amount_value,
-        r.payment_method ?? "",
+        formatPaymentMethod(r.payment_method),
         r.dds_category_name,
         r.description ?? "",
       ]

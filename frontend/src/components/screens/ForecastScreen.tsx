@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ArrowUpRight, ShieldCheck, Zap } from "lucide-react";
 import {
   Area,
@@ -15,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatRub, formatShortDate, toNumber } from "@/lib/format";
+import { formatCancelReason, formatRub, formatShortDate, toNumber } from "@/lib/format";
 import type { AnalyticsSummary, ForecastOut, MemoryRuleHit } from "@/lib/types";
 
 interface ForecastScreenProps {
@@ -37,12 +37,34 @@ export function ForecastScreen({
 }: ForecastScreenProps) {
   const [recoveryRatePct, setRecoveryRatePct] = useState<number>(60);
 
-  const seriesData = (forecast?.series ?? []).map((pt) => ({
-    day: formatShortDate(pt.date),
-    pessimistic: toNumber(pt.pessimistic_balance),
-    base: toNumber(pt.base_balance),
-    optimistic: toNumber(pt.optimistic_balance),
-  }));
+  const seriesData = useMemo(
+    () =>
+      (forecast?.series ?? []).map((pt) => ({
+        day: formatShortDate(pt.date),
+        pessimistic: toNumber(pt.pessimistic_balance),
+        base: toNumber(pt.base_balance),
+        optimistic: toNumber(pt.optimistic_balance),
+      })),
+    [forecast]
+  );
+
+  // Dual-color SVG gradient stop: above 0 -> positive accent, below 0 -> danger red deficit
+  const zeroOffsetPct = useMemo(() => {
+    if (seriesData.length === 0) return 0;
+    const vals = seriesData.flatMap((d) => [d.base, d.optimistic, d.pessimistic]);
+    const maxV = Math.max(...vals, 0);
+    const minV = Math.min(...vals, 0);
+    if (maxV <= 0) return 0;
+    if (minV >= 0) return 100;
+    return Math.round((maxV / (maxV - minV)) * 100);
+  }, [seriesData]);
+
+  const scenariosCoincide = useMemo(
+    () =>
+      seriesData.length > 0 &&
+      seriesData.every((d) => d.base === d.optimistic && d.base === d.pessimistic),
+    [seriesData]
+  );
 
   const pieData = (analytics?.by_dds_category ?? []).map((c) => ({
     name: c.name,
@@ -59,19 +81,26 @@ export function ForecastScreen({
     <div className="space-y-5">
       {/* Revenue Plan Progress */}
       <div className="card-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
           <div>
             <h2 className="font-display font-bold text-sm text-slate-900">
               Выполнение месячного плана чистой выручки (Net)
             </h2>
-            <p className="text-xs text-slate-500">
-              Run-rate: {formatRub(forecast?.revenue_plan.historical_daily_run_rate ?? 0)}/день ·
-              Нужно: {formatRub(forecast?.revenue_plan.required_daily_net ?? 0)}/день
+            <p className="text-xs text-slate-500 mt-0.5">
+              Текущий темп:{" "}
+              <span className="font-semibold text-slate-700 tabular-nums">
+                {formatRub(forecast?.revenue_plan.historical_daily_run_rate ?? 0, true)}/день
+              </span>{" "}
+              · Нужно:{" "}
+              <span className="font-semibold text-slate-700 tabular-nums">
+                {formatRub(forecast?.revenue_plan.required_daily_net ?? 0, true)}/день
+              </span>
             </p>
           </div>
-          <div className="font-mono text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
-            {formatRub(forecast?.revenue_plan.actual_net_to_date ?? 0)} /{" "}
-            {formatRub(forecast?.revenue_plan.target_amount ?? 0)} ({planPct.toFixed(1)}%)
+          <div className="text-sm font-bold text-slate-900 tabular-nums whitespace-nowrap">
+            {formatRub(forecast?.revenue_plan.actual_net_to_date ?? 0, true)} /{" "}
+            {formatRub(forecast?.revenue_plan.target_amount ?? 0, true)}{" "}
+            <span className="text-slate-500 font-semibold">({planPct.toFixed(0)}%)</span>
           </div>
         </div>
         <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
@@ -82,7 +111,7 @@ export function ForecastScreen({
         </div>
       </div>
 
-      {/* 1x2 Row: DDS Donut + 3-Scenario Forecast */}
+      {/* 1x2 Row: DDS Donut + 3-Scenario Forecast with Dual-Color Deficit Fill */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
         <div className="card-surface p-5 flex flex-col">
           <h3 className="font-display font-bold text-sm text-slate-900 mb-1">
@@ -128,7 +157,7 @@ export function ForecastScreen({
                   />
                   <span className="truncate text-slate-700">{cat.name}</span>
                 </span>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                <span className="font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                   {formatRub(cat.amount)}
                 </span>
               </div>
@@ -139,11 +168,19 @@ export function ForecastScreen({
         <div className="xl:col-span-2 card-surface p-5 flex flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                3-сценарный прогноз остатка ({forecast?.horizon_days ?? 14} дней)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Красная пунктирная линия — неснижаемый резерв ({formatRub(forecast?.safety_buffer ?? 0)})
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-display font-bold text-sm text-slate-900">
+                  3-сценарный прогноз остатка ({forecast?.horizon_days ?? 14} дней)
+                </h3>
+                {scenariosCoincide && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-600">
+                    Сценарии совпадут до сборки плана AI
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Красная линия — неснижаемый резерв ({formatRub(forecast?.safety_buffer ?? 0)}) ·
+                Зона ниже 0 — кассовый разрыв
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs text-slate-500">
@@ -151,10 +188,14 @@ export function ForecastScreen({
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> AI-план
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Базовый
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: "var(--accent)" }}
+                />{" "}
+                Базовый
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-slate-400" /> Стресс
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Дефицит
               </span>
             </div>
           </div>
@@ -162,6 +203,18 @@ export function ForecastScreen({
           <div className="h-[270px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={seriesData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="cashSplitFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.18} />
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="#2563EB" stopOpacity={0.04} />
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="#DC2626" stopOpacity={0.16} />
+                    <stop offset="100%" stopColor="#DC2626" stopOpacity={0.28} />
+                  </linearGradient>
+                  <linearGradient id="cashSplitStroke" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="#2563EB" stopOpacity={1} />
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="#DC2626" stopOpacity={1} />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#64748B" }} />
                 <YAxis
@@ -169,6 +222,7 @@ export function ForecastScreen({
                   tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
                 />
                 <Tooltip formatter={(val: number) => formatRub(val)} />
+                <ReferenceLine y={0} stroke="#94A3B8" strokeWidth={1} />
                 <ReferenceLine
                   y={toNumber(forecast?.safety_buffer)}
                   stroke="#DC2626"
@@ -179,26 +233,25 @@ export function ForecastScreen({
                   dataKey="optimistic"
                   name="AI-план"
                   stroke="#059669"
-                  fill="#059669"
-                  fillOpacity={0.1}
+                  fill="none"
+                  strokeDasharray="4 3"
                   strokeWidth={2}
                 />
                 <Area
                   type="monotone"
                   dataKey="base"
                   name="Базовый"
-                  stroke="#2563EB"
-                  fill="#2563EB"
-                  fillOpacity={0.08}
-                  strokeWidth={2}
+                  stroke="url(#cashSplitStroke)"
+                  fill="url(#cashSplitFill)"
+                  strokeWidth={2.5}
                 />
                 <Area
                   type="monotone"
                   dataKey="pessimistic"
                   name="Стресс"
                   stroke="#94A3B8"
-                  fill="#94A3B8"
-                  fillOpacity={0.04}
+                  fill="none"
+                  strokeDasharray="2 3"
                   strokeWidth={1.5}
                 />
               </AreaChart>
@@ -210,23 +263,24 @@ export function ForecastScreen({
       {/* Incremental GMV Recovery Calculator + Benchmark */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         <div className="card-surface p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-display font-bold text-sm text-slate-900">
-                Калькулятор спасённого инкрементального GMV (СБП)
+                Калькулятор спасённого GMV через СБП
               </h3>
-              <p className="text-xs text-slate-500">
-                Возврат технических отказов карт (3d_secure_failed / card_expired) — прямой рост оборота
-                мерчанта и ЮKassa
+              <p className="text-xs text-slate-500 mt-0.5">
+                Дожим технических отказов карт — прямой рост оборота магазина и ЮKassa
               </p>
             </div>
-            <Zap className="w-5 h-5 text-blue-600 shrink-0" />
+            <Zap className="w-5 h-5 shrink-0" style={{ color: "var(--accent)" }} />
           </div>
 
           <div>
             <div className="flex justify-between text-xs mb-1.5">
               <span className="text-slate-600">Конверсия дожима альтернативной ссылкой СБП</span>
-              <span className="font-mono font-bold text-blue-700">{recoveryRatePct}%</span>
+              <span className="font-bold tabular-nums" style={{ color: "var(--accent)" }}>
+                {recoveryRatePct}%
+              </span>
             </div>
             <input
               type="range"
@@ -235,20 +289,21 @@ export function ForecastScreen({
               step={5}
               value={recoveryRatePct}
               onChange={(e) => setRecoveryRatePct(Number(e.target.value))}
-              className="w-full accent-blue-600"
+              className="w-full"
+              style={{ accentColor: "var(--accent)" }}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3.5">
-              <div className="text-[11px] text-blue-700 font-medium">Доп. выручка / месяц</div>
-              <div className="font-mono font-bold text-lg text-blue-950 tabular-nums whitespace-nowrap mt-1">
+            <div className="rounded-xl p-3.5 badge-accent">
+              <div className="text-[11px] font-medium opacity-90">Доп. выручка / месяц</div>
+              <div className="font-bold text-lg text-slate-950 tabular-nums whitespace-nowrap mt-1">
                 +{formatRub(projectedMonthlyGmv)}
               </div>
             </div>
-            <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3.5">
+            <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5">
               <div className="text-[11px] text-emerald-700 font-medium">Прогноз GMV / год</div>
-              <div className="font-mono font-bold text-lg text-emerald-950 tabular-nums whitespace-nowrap mt-1">
+              <div className="font-bold text-lg text-emerald-950 tabular-nums whitespace-nowrap mt-1">
                 +{formatRub(projectedAnnualGmv)}
               </div>
             </div>
@@ -257,30 +312,37 @@ export function ForecastScreen({
 
         <div className="card-surface p-5 space-y-3">
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Сравнение «Вручную в Excel vs YooCFO Agent»
+            Вручную в Excel vs YooCFO Agent
           </h3>
           <div className="divide-y divide-slate-100 text-xs">
-            <div className="py-2.5 flex justify-between gap-4">
-              <span className="text-slate-600">Свод ДДС и 14-дневного прогноза</span>
-              <span className="font-mono font-semibold text-slate-900 text-right">
-                {analytics?.benchmark_metrics.manual_dds_hours_per_week ?? "3–4 ч/нед"} →{" "}
-                <span className="text-emerald-700">
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <span className="text-slate-600">Свод ДДС и прогноза на 14 дней</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                <span className="text-slate-400 line-through">
+                  {analytics?.benchmark_metrics.manual_dds_hours_per_week ?? "3–4 ч/нед"}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
                   {analytics?.benchmark_metrics.automated_sync_seconds ?? "< 3 сек"}
                 </span>
               </span>
             </div>
-            <div className="py-2.5 flex justify-between gap-4">
+            <div className="py-2.5 flex items-center justify-between gap-3">
               <span className="text-slate-600">Реакция на технический отказ карты</span>
-              <span className="font-mono font-semibold text-slate-900 text-right">
-                {analytics?.benchmark_metrics.manual_decline_reaction ?? "2–3 дня"} →{" "}
-                <span className="text-emerald-700">
-                  {analytics?.benchmark_metrics.agent_decline_reaction ?? "60 сек (СБП)"}
+              <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                <span className="text-slate-400 line-through">
+                  {analytics?.benchmark_metrics.manual_decline_reaction ?? "2–3 дня"}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+                  60 сек (СБП)
                 </span>
               </span>
             </div>
-            <div className="py-2.5 flex justify-between gap-4">
+            <div className="py-2.5 flex items-center justify-between gap-3">
               <span className="text-slate-600">Подписка интегратора (Трек 2)</span>
-              <span className="font-mono font-semibold text-blue-700 tabular-nums whitespace-nowrap">
+              <span
+                className="font-bold tabular-nums whitespace-nowrap shrink-0"
+                style={{ color: "var(--accent)" }}
+              >
                 {formatRub(analytics?.benchmark_metrics.integrator_subscription_rub ?? "4900")}/мес
               </span>
             </div>
@@ -288,7 +350,7 @@ export function ForecastScreen({
         </div>
       </div>
 
-      {/* Technical Declines Recovery + DAGGER Rules */}
+      {/* Technical Declines Recovery + CFO Rules */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
         <div className="card-surface p-5">
           <h3 className="font-display font-bold text-sm text-slate-900 mb-3">
@@ -296,7 +358,7 @@ export function ForecastScreen({
           </h3>
           {(analytics?.recoverable_declines ?? []).length === 0 ? (
             <div className="text-xs text-slate-400">
-              Активных невосстановленных отказов 3d_secure_failed / card_expired нет.
+              Активных невосстановленных отказов 3-D Secure или истёкших карт сейчас нет.
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -309,19 +371,19 @@ export function ForecastScreen({
                     <div className="text-xs font-semibold text-slate-900 truncate">
                       {d.description || d.payment_id.slice(0, 14)}
                     </div>
-                    <div className="text-[11px] text-rose-600 font-mono">
-                      {d.cancellation_reason} · {formatShortDate(d.created_at)}
+                    <div className="text-[11px] text-rose-600 font-medium">
+                      {formatCancelReason(d.cancellation_reason)} · {formatShortDate(d.created_at)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="font-mono font-bold text-xs text-slate-900 tabular-nums whitespace-nowrap">
+                    <span className="font-bold text-xs text-slate-900 tabular-nums whitespace-nowrap">
                       {formatRub(d.amount_value)}
                     </span>
                     <button
                       type="button"
                       disabled={busyAction}
                       onClick={() => onRecoverSbp(d.payment_id)}
-                      className="h-8 px-2.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1"
+                      className="h-8 px-2.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
                     >
                       Дожать СБП
                       <ArrowUpRight className="w-3.5 h-3.5" />
@@ -337,7 +399,7 @@ export function ForecastScreen({
           <div className="flex items-center gap-2 mb-3">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <h3 className="font-display font-bold text-sm text-slate-900">
-              Правила CFO в когнитивной памяти (DAGGER / SQLite)
+              Активные правила CFO в памяти бизнеса
             </h3>
           </div>
           {rules.length === 0 ? (

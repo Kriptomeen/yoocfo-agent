@@ -55,49 +55,49 @@ const NAV_ITEMS: Array<{
   {
     id: "overview",
     label: "Обзор кассы",
-    subtitle: "Оперативный баланс, проактивный Cash-Guard и риски кассовых разрывов",
+    subtitle: "Баланс, проактивный Cash-Guard и защита от разрывов",
     icon: LayoutDashboard,
   },
   {
     id: "forecast",
     label: "ДДС и прогноз",
-    subtitle: "3-сценарный Cash Flow, структура ДДС и возврат инкрементального GMV",
+    subtitle: "3 сценария остатка, структура ДДС и дожим GMV",
     icon: FileSpreadsheet,
   },
   {
     id: "operations",
     label: "Операции",
-    subtitle: "Реестр платежей с 1-клик разметкой ДДС и нативными возвратами MCP",
+    subtitle: "Реестр платежей, разметка ДДС и возвраты 54-ФЗ",
     icon: CreditCard,
   },
   {
     id: "calendar",
     label: "Платёжный календарь",
-    subtitle: "14-дневная сетка списаний и защита критичных налогов/ФОТ PolicyGuard",
+    subtitle: "Сетка списаний на 14 дней и защита критичных выплат",
     icon: CalendarDays,
   },
   {
     id: "invoices",
     label: "Счета и ссылки",
-    subtitle: "Счета и платёжные ссылки ЮKassa с чеками 54-ФЗ и доставкой в 1 клик",
+    subtitle: "Платёжные ссылки ЮKassa, чеки 54-ФЗ и доставка",
     icon: Link2,
   },
   {
     id: "counterparties",
     label: "Контрагенты",
-    subtitle: "Справочник клиентов и контактов для чеков 54-ФЗ",
+    subtitle: "Контакты клиентов для чеков 54-ФЗ и лимиты скидок",
     icon: Users,
   },
   {
     id: "chat",
     label: "AI-казначей",
-    subtitle: "Диалоговый агент с Tool Trace, памятью DAGGER и HITL-карточкой",
+    subtitle: "Диалоговый агент с Tool Trace и HITL-подтверждением",
     icon: Bot,
   },
   {
     id: "settings",
     label: "Настройки и API",
-    subtitle: "Подключение MCP ЮKassa, лимиты PolicyGuard, GigaChat и правила CFO",
+    subtitle: "Доступ к кассе, лимиты PolicyGuard и правила CFO",
     icon: Settings,
   },
 ];
@@ -172,7 +172,7 @@ export function AppShell({
           <select
             value={activeTenant?.id ?? ""}
             onChange={(e) => onSelectTenant(e.target.value)}
-            className="w-full h-9 rounded-lg bg-slate-800/80 border border-white/10 px-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full h-9 rounded-lg bg-slate-800/80 border border-white/10 pl-2.5 text-xs text-white ui-select-dark focus:outline-none focus:ring-2 focus:ring-blue-500/60"
           >
             {tenants.map((t) => (
               <option key={t.id} value={t.id} className="bg-slate-900 text-white">
@@ -221,8 +221,17 @@ export function AppShell({
                   <span className="truncate">{item.label}</span>
                 </span>
                 {badge && (
-                  <span className="ml-2 px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-mono text-slate-200 tabular-nums">
-                    {badge}
+                  <span
+                    className={`ml-2 px-1.5 py-0.5 rounded-md text-[10px] tabular-nums inline-flex items-center gap-1 ${
+                      item.id === "chat"
+                        ? "bg-emerald-500/15 text-emerald-300 font-semibold"
+                        : "bg-white/10 font-mono text-slate-200"
+                    }`}
+                  >
+                    {item.id === "chat" && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    )}
+                    {item.id === "chat" ? "AI" : badge}
                   </span>
                 )}
               </button>
@@ -242,9 +251,12 @@ export function AppShell({
             type="button"
             disabled={runningGuard || !activeTenant}
             onClick={onRunCashGuard}
-            className="w-full h-9 rounded-lg btn-accent text-xs font-semibold flex items-center justify-center gap-1.5"
+            className="w-full h-9 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
           >
-            <Activity className={`w-3.5 h-3.5 ${runningGuard ? "animate-spin" : ""}`} />
+            <Activity
+              className={`w-3.5 h-3.5 ${runningGuard ? "animate-spin" : ""}`}
+              style={{ color: "var(--accent)" }}
+            />
             {runningGuard ? "Проверка Cash-Guard..." : "Проверить риск автономно"}
           </button>
         </div>

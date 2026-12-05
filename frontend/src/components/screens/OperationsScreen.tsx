@@ -2,7 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import { RotateCcw, Search, ShieldCheck } from "lucide-react";
-import { formatDateTime, formatRub, toNumber } from "@/lib/format";
+import {
+  formatCancelReason,
+  formatDateTime,
+  formatPaymentMethod,
+  formatPaymentStatus,
+  formatRub,
+  toNumber,
+} from "@/lib/format";
 import type { DdsCategoryOut, TransactionRow } from "@/lib/types";
 
 interface OperationsScreenProps {
@@ -31,7 +38,7 @@ export function OperationsScreen({
   );
 
   const [selectedPayId, setSelectedPayId] = useState<string>("");
-  const [refundAmount, setRefundAmount] = useState<string>("1000.00");
+  const [refundAmount, setRefundAmount] = useState<string>("1000");
   const [refundReason, setRefundReason] = useState<string>("Возврат по заявлению клиента");
   const [refundPreview, setRefundPreview] = useState<Record<string, unknown> | null>(null);
   const [refundResult, setRefundResult] = useState<Record<string, unknown> | null>(null);
@@ -75,7 +82,7 @@ export function OperationsScreen({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_328px] gap-4 items-stretch">
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_316px] gap-4 items-stretch">
       {/* Ledger Table */}
       <div className="card-surface p-5 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -86,13 +93,13 @@ export function OperationsScreen({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по описанию, сумме или ID..."
-              className="w-full h-[38px] pl-9 pr-3 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-xs ui-input"
             />
           </div>
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
             {[
               { id: "all", label: "Все" },
-              { id: "succeeded", label: "Успешные" },
+              { id: "succeeded", label: "Оплачены" },
               { id: "canceled", label: "Отмены" },
               { id: "pending", label: "Ожидают" },
             ].map((tab) => (
@@ -123,30 +130,32 @@ export function OperationsScreen({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-400">
-                    Операций не найдено
+                  <td colSpan={4} className="py-10 text-center text-slate-400">
+                    Операций по выбранному фильтру не найдено
                   </td>
                 </tr>
               ) : (
                 filtered.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 pr-2 max-w-[205px]">
-                      <div className="font-medium text-slate-900 truncate">
+                    <td className="py-3 pr-2 max-w-[240px]">
+                      <div className="font-medium text-slate-900 line-clamp-2 leading-snug">
                         {tx.description || tx.id.slice(0, 14)}
                       </div>
-                      <div className="text-[11px] text-slate-500 font-mono truncate">
-                        {formatDateTime(tx.created_at)} · {tx.payment_method ?? "yookassa"}
-                        {tx.cancellation_reason ? ` · ${tx.cancellation_reason}` : ""}
+                      <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                        {formatDateTime(tx.created_at)} · {formatPaymentMethod(tx.payment_method)}
+                        {tx.cancellation_reason
+                          ? ` · ${formatCancelReason(tx.cancellation_reason)}`
+                          : ""}
                       </div>
                     </td>
-                    <td className="py-2.5 px-2">
+                    <td className="py-3 px-2 w-[156px]">
                       <select
                         value={tx.dds_category_id ?? ""}
                         onChange={(e) => {
                           const cid = Number(e.target.value);
                           if (cid > 0) void onRetagPayment(tx.id, cid);
                         }}
-                        className="h-8 rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-800 max-w-[148px] w-full"
+                        className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
                       >
                         <option value="">Без категории</option>
                         {categories.map((c) => (
@@ -156,9 +165,9 @@ export function OperationsScreen({
                         ))}
                       </select>
                     </td>
-                    <td className="py-2.5 px-2 whitespace-nowrap">
+                    <td className="py-3 px-2 whitespace-nowrap">
                       <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                           tx.status === "succeeded"
                             ? "bg-emerald-50 text-emerald-700"
                             : tx.status === "canceled"
@@ -166,10 +175,10 @@ export function OperationsScreen({
                               : "bg-amber-50 text-amber-700"
                         }`}
                       >
-                        {tx.status}
+                        {formatPaymentStatus(tx.status)}
                       </span>
                     </td>
-                    <td className="py-2.5 pl-2 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                    <td className="py-3 pl-2 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                       {formatRub(tx.amount_value)}
                     </td>
                   </tr>
@@ -180,20 +189,20 @@ export function OperationsScreen({
         </div>
       </div>
 
-      {/* Native MCP Refund + HITL Form */}
+      {/* Refund + 54-FZ HITL Form */}
       <form
         onSubmit={(e) => void handlePreview(e)}
         className="card-surface p-5 flex flex-col gap-3.5"
       >
         <div className="flex items-center gap-2">
-          <RotateCcw className="w-4 h-4 text-blue-600" />
+          <RotateCcw className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Возврат через MCP create_refund (HITL)
+            Возврат средств (54-ФЗ · HITL)
           </h3>
         </div>
-        <p className="text-xs text-slate-500">
-          Проверка остатка через get_payment + get_refunds, чек возврата 54-ФЗ и подтверждение
-          оператора.
+        <p className="text-xs text-slate-500 leading-relaxed">
+          Автоматическая проверка доступного остатка в ЮKassa, фискальный чек возврата и
+          подтверждение оператора.
         </p>
 
         <div className="space-y-1">
@@ -205,12 +214,12 @@ export function OperationsScreen({
               setRefundPreview(null);
               setRefundResult(null);
             }}
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
+            className="w-full h-10 rounded-lg border border-slate-300 pl-3 text-xs ui-select"
           >
-            {succeededPayments.length === 0 && <option value="">Нет успешных платежей</option>}
+            {succeededPayments.length === 0 && <option value="">Нет оплаченных платежей</option>}
             {succeededPayments.map((p) => (
               <option key={p.id} value={p.id}>
-                {formatRub(p.amount_value)} — {(p.description || p.id).slice(0, 32)}
+                {formatRub(p.amount_value)} — {(p.description || p.id).slice(0, 28)}
               </option>
             ))}
           </select>
@@ -220,17 +229,15 @@ export function OperationsScreen({
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">Оплачено:</span>
-              <span className="font-mono font-semibold tabular-nums">{formatRub(paidNum)}</span>
+              <span className="font-semibold tabular-nums">{formatRub(paidNum)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Уже возвращено:</span>
-              <span className="font-mono text-rose-600 tabular-nums">{formatRub(refundedNum)}</span>
+              <span className="text-rose-600 tabular-nums">{formatRub(refundedNum)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-1.5">
               <span className="font-medium text-slate-700">Доступно к возврату:</span>
-              <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                {formatRub(availNum)}
-              </span>
+              <span className="font-bold text-emerald-700 tabular-nums">{formatRub(availNum)}</span>
             </div>
           </div>
         )}
@@ -241,7 +248,7 @@ export function OperationsScreen({
             type="text"
             value={refundAmount}
             onChange={(e) => setRefundAmount(e.target.value)}
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
             required
           />
         </div>
@@ -252,7 +259,7 @@ export function OperationsScreen({
             type="text"
             value={refundReason}
             onChange={(e) => setRefundReason(e.target.value)}
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
             required
           />
         </div>
@@ -260,11 +267,10 @@ export function OperationsScreen({
         {refundPreview && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-2">
             <div className="font-semibold text-amber-900">
-              PolicyGuard OK · Канал: {String(refundPreview.channel_preview)}
+              PolicyGuard OK · Доступно: {formatRub(String(refundPreview.available_to_refund ?? "0"))}
             </div>
             <div className="text-amber-800">
-              Доступно: {formatRub(String(refundPreview.available_to_refund ?? "0"))} · Чек 54-ФЗ:{" "}
-              {refundPreview.receipt_required ? "обязателен" : "выкл"}
+              Чек возврата 54-ФЗ: {refundPreview.receipt_required ? "сформируется автоматически" : "выключен"}
             </div>
             <button
               type="button"
@@ -272,7 +278,7 @@ export function OperationsScreen({
               onClick={() => void handleExecute()}
               className="w-full h-9 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
             >
-              Подтвердить и выполнить возврат (HITL)
+              Подтвердить и выполнить возврат
             </button>
           </div>
         )}
@@ -281,7 +287,7 @@ export function OperationsScreen({
           <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1 text-emerald-900">
             <div className="font-semibold inline-flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Возврат выполнен ({String(refundResult.channel)})
+              Возврат выполнен
             </div>
             <div className="font-mono text-[11px]">
               ID: {String(refundResult.refund_id)} · чек 54-ФЗ:{" "}
@@ -295,7 +301,7 @@ export function OperationsScreen({
           disabled={busyAction || !activePayId}
           className="mt-auto w-full h-10 rounded-lg btn-accent text-xs font-semibold"
         >
-          Проверить остаток через MCP
+          Проверить доступный остаток
         </button>
       </form>
     </div>

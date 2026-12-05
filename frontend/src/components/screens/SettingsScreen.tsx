@@ -21,10 +21,10 @@ export function SettingsScreen({
   onProbeGigaChat,
   busyAction,
 }: SettingsScreenProps) {
-  const [openingBalance, setOpeningBalance] = useState("265000.00");
-  const [safetyBuffer, setSafetyBuffer] = useState("50000.00");
-  const [maxDiscount, setMaxDiscount] = useState("5.00");
-  const [maxAction, setMaxAction] = useState("500000.00");
+  const [openingBalance, setOpeningBalance] = useState("265000");
+  const [safetyBuffer, setSafetyBuffer] = useState("50000");
+  const [maxDiscount, setMaxDiscount] = useState("5");
+  const [maxAction, setMaxAction] = useState("500000");
   const [taxSystem, setTaxSystem] = useState(2);
   const [vatCode, setVatCode] = useState(1);
   const [fallbackEmail, setFallbackEmail] = useState("");
@@ -66,120 +66,140 @@ export function SettingsScreen({
     setGigaStatus("Проверка...");
     const res = await onProbeGigaChat();
     if (res?.ok) {
-      setGigaStatus(`OK: ${res.model} (${res.latency_ms} ms)`);
+      setGigaStatus(`Подключено: ${res.model} (${res.latency_ms} мс, TLS Минцифры)`);
     } else {
-      setGigaStatus("Не подключён (работает детерминированный fallback)");
+      setGigaStatus("Не подключён (работает детерминированный режим)");
     }
   };
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-      {/* PolicyGuard & 54-FZ Settings */}
-      <form onSubmit={(e) => void handleSave(e)} className="card-surface p-5 space-y-4">
+      {/* Grouped PolicyGuard & 54-FZ Settings */}
+      <form onSubmit={(e) => void handleSave(e)} className="card-surface p-5 space-y-5">
         <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-blue-600" />
+          <KeyRound className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Подключение ЮKassa MCP, 54-ФЗ и лимиты PolicyGuard
+            Параметры кассы, лимиты и 54-ФЗ
           </h3>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        {/* Group 1: MCP Access */}
+        <div className="space-y-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Подключение к ЮKassa MCP
+          </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600">MCP URL</label>
+            <label className="text-xs font-medium text-slate-600">Сервер MCP</label>
             <input
               type="text"
               disabled
               value={tenant?.mcp_url ?? ""}
-              className="w-full h-[38px] rounded-lg border border-slate-200 bg-[#F1F5F9] px-3 text-xs font-mono text-slate-600"
+              className="w-full h-10 rounded-lg border border-slate-200 bg-slate-100 px-3 text-xs font-mono text-slate-600"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-600">MCP-токен (Fernet)</label>
+            <label className="text-xs font-medium text-slate-600">
+              Токен доступа (зашифрован Fernet)
+            </label>
             <input
               type="text"
               disabled
               value={tenant?.masked_mcp_token || "••••••"}
-              className="w-full h-[38px] rounded-lg border border-slate-200 bg-[#F1F5F9] px-3 text-xs font-mono text-slate-600"
+              className="w-full h-10 rounded-lg border border-slate-200 bg-slate-100 px-3 text-xs font-mono text-slate-600"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">Стартовый остаток (₽)</label>
-            <input
-              type="text"
-              value={openingBalance}
-              onChange={(e) => setOpeningBalance(e.target.value)}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
-            />
+        {/* Group 2: Treasury & PolicyGuard */}
+        <div className="border-t border-slate-100 pt-4 space-y-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Баланс и защитные лимиты PolicyGuard
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">Неснижаемый резерв (₽)</label>
-            <input
-              type="text"
-              value={safetyBuffer}
-              onChange={(e) => setSafetyBuffer(e.target.value)}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Стартовый остаток (₽)</label>
+              <input
+                type="text"
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Неснижаемый резерв (₽)</label>
+              <input
+                type="text"
+                value={safetyBuffer}
+                onChange={(e) => setSafetyBuffer(e.target.value)}
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Максимальная скидка (%)</label>
+              <input
+                type="text"
+                value={maxDiscount}
+                onChange={(e) => setMaxDiscount(e.target.value)}
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Лимит 1 операции (₽)</label>
+              <input
+                type="text"
+                value={maxAction}
+                onChange={(e) => setMaxAction(e.target.value)}
+                className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">Макс. скидка PolicyGuard (%)</label>
-            <input
-              type="text"
-              value={maxDiscount}
-              onChange={(e) => setMaxDiscount(e.target.value)}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
-            />
+        {/* Group 3: 54-FZ Fiscalization */}
+        <div className="border-t border-slate-100 pt-4 space-y-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Фискализация чеков (54-ФЗ)
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Система налогообложения</label>
+              <select
+                value={taxSystem}
+                onChange={(e) => setTaxSystem(Number(e.target.value))}
+                className="w-full h-10 rounded-lg border border-slate-300 pl-3 text-xs ui-select"
+              >
+                <option value={1}>ОСН</option>
+                <option value={2}>УСН (доходы)</option>
+                <option value={3}>УСН (доходы − расходы)</option>
+                <option value={6}>Патент</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700">Ставка НДС</label>
+              <select
+                value={vatCode}
+                onChange={(e) => setVatCode(Number(e.target.value))}
+                className="w-full h-10 rounded-lg border border-slate-300 pl-3 text-xs ui-select"
+              >
+                <option value={1}>Без НДС</option>
+                <option value={2}>0%</option>
+                <option value={3}>10%</option>
+                <option value={4}>20%</option>
+              </select>
+            </div>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">Лимит 1 операции (₽)</label>
-            <input
-              type="text"
-              value={maxAction}
-              onChange={(e) => setMaxAction(e.target.value)}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3">
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">СНО (54-ФЗ)</label>
-            <select
-              value={taxSystem}
-              onChange={(e) => setTaxSystem(Number(e.target.value))}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-2 text-xs bg-white"
-            >
-              <option value={1}>1 — ОСН</option>
-              <option value={2}>2 — УСН доход</option>
-              <option value={3}>3 — УСН д-р</option>
-              <option value={6}>6 — Патент</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">НДС (54-ФЗ)</label>
-            <select
-              value={vatCode}
-              onChange={(e) => setVatCode(Number(e.target.value))}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-2 text-xs bg-white"
-            >
-              <option value={1}>1 — Без НДС</option>
-              <option value={2}>2 — 0%</option>
-              <option value={3}>3 — 10%</option>
-              <option value={4}>4 — 20%</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700">Fallback email чека</label>
+            <label className="text-xs font-medium text-slate-700">
+              Резервный email для чеков (если у клиента не указан)
+            </label>
             <input
               type="email"
               value={fallbackEmail}
               onChange={(e) => setFallbackEmail(e.target.value)}
-              className="w-full h-[38px] rounded-lg border border-slate-300 px-2.5 text-xs"
+              className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
             />
           </div>
         </div>
@@ -194,27 +214,32 @@ export function SettingsScreen({
         </button>
       </form>
 
-      {/* GigaChat & CFO_Constitution Rules */}
+      {/* GigaChat & CFO Rules */}
       <div className="space-y-5">
         <div className="card-surface p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                GigaChat API (LLM-оркестратор · 152-ФЗ PII Masking)
-              </h3>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
+              <div className="min-w-0">
+                <h3 className="font-display font-bold text-sm text-slate-900">
+                  GigaChat API (152-ФЗ маскирование ПДн)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Email, телефоны, карты и ИНН маскируются до отправки в LLM
+                </p>
+              </div>
             </div>
             <button
               type="button"
               disabled={busyAction}
               onClick={() => void handleTestGiga()}
-              className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700"
+              className="h-9 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0"
             >
               Проверить GigaChat
             </button>
           </div>
           {gigaStatus && (
-            <div className="text-xs font-mono px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-800">
+            <div className="text-xs px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-800">
               {gigaStatus}
             </div>
           )}
@@ -222,33 +247,38 @@ export function SettingsScreen({
 
         <form onSubmit={(e) => void handleAddRule(e)} className="card-surface p-5 space-y-3">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <h3 className="font-display font-bold text-sm text-slate-900">
-              Правила памяти (CFO_Constitution · DAGGER / SQLite)
-            </h3>
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Правила финансового директора
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Учитываются агентом Cash-Guard и AI-казначеем при каждом плане
+              </p>
+            </div>
           </div>
           <div className="space-y-2">
             {rules.map((r, i) => (
               <div
                 key={r.node_id ?? String(i)}
-                className="text-xs p-2.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-950"
+                className="text-xs p-3 rounded-xl bg-emerald-50/80 border border-emerald-100 text-emerald-950 leading-relaxed"
               >
                 {r.text}
               </div>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 pt-1">
             <input
               type="text"
               value={newRule}
               onChange={(e) => setNewRule(e.target.value)}
-              placeholder="Напр. Корпоративным клиентам скидка 0% — сначала мягкое напоминание"
-              className="flex-1 h-[38px] rounded-lg border border-slate-300 px-3 text-xs"
+              placeholder="Напр. VIP-клиентам сначала напоминание без скидки"
+              className="flex-1 h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
             />
             <button
               type="submit"
               disabled={busyAction || !newRule.trim()}
-              className="h-[38px] px-3.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1"
+              className="h-10 px-3.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               Добавить

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Plus, Users } from "lucide-react";
+import { formatCounterpartyRole, formatPct } from "@/lib/format";
 import type { CounterpartyOut } from "@/lib/types";
 
 interface CounterpartiesScreenProps {
@@ -38,12 +39,12 @@ export function CounterpartiesScreen({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_368px] gap-5 items-stretch">
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_352px] gap-5 items-stretch">
       <div className="card-surface p-5 min-w-0">
         <div className="flex items-center gap-2 mb-4">
-          <Users className="w-4 h-4 text-blue-600" />
+          <Users className="w-4 h-4" style={{ color: "var(--accent)" }} />
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Справочник клиентов и контактов для чеков 54-ФЗ
+            Список контрагентов ({counterparties.length})
           </h3>
         </div>
         <div className="overflow-x-auto">
@@ -52,36 +53,41 @@ export function CounterpartiesScreen({
               <tr className="border-b border-slate-200 text-slate-500 font-medium">
                 <th className="py-2.5 pr-3">Контрагент</th>
                 <th className="py-2.5 px-3">Роль</th>
-                <th className="py-2.5 px-3">Контакт 54-ФЗ</th>
+                <th className="py-2.5 px-3">Контакт для чека 54-ФЗ</th>
                 <th className="py-2.5 pl-3 text-right">Баз. скидка</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {counterparties.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-400">
-                    Добавьте клиента справа, чтобы чеки 54-ФЗ уходили на его персональный email/телефон.
+                  <td colSpan={4} className="py-10 text-center text-slate-400">
+                    Добавьте клиента справа, чтобы чеки 54-ФЗ уходили на его персональный email или
+                    телефон.
                   </td>
                 </tr>
               ) : (
                 counterparties.map((cp) => (
                   <tr key={cp.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 pr-3">
+                    <td className="py-3 pr-3">
                       <div className="font-semibold text-slate-900">{cp.name}</div>
-                      <div className="text-[11px] font-mono text-slate-500">
-                        slug: {cp.slug} {cp.inn ? `· ИНН ${cp.inn}` : ""}
-                      </div>
+                      {cp.inn && (
+                        <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                          ИНН {cp.inn}
+                        </div>
+                      )}
                     </td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium">
-                        {cp.role}
+                    <td className="py-3 px-3">
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-medium whitespace-nowrap">
+                        {formatCounterpartyRole(cp.role)}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700">
-                      {cp.email || cp.phone || "fallback кассы"}
+                    <td className="py-3 px-3 text-slate-700 tabular-nums">
+                      {cp.email || cp.phone || (
+                        <span className="text-slate-400">Резервный email кассы</span>
+                      )}
                     </td>
-                    <td className="py-2.5 pl-3 text-right font-mono font-semibold text-slate-900">
-                      {cp.default_discount_pct}%
+                    <td className="py-3 pl-3 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                      {formatPct(cp.default_discount_pct)}
                     </td>
                   </tr>
                 ))
@@ -100,7 +106,7 @@ export function CounterpartiesScreen({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Напр. Анна Соколова (VIP)"
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
             required
           />
         </div>
@@ -109,11 +115,11 @@ export function CounterpartiesScreen({
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as "buyer" | "supplier" | "both")}
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-2.5 text-xs bg-white"
+            className="w-full h-10 rounded-lg border border-slate-300 pl-3 text-xs ui-select"
           >
-            <option value="buyer">Клиент (покупатель)</option>
+            <option value="buyer">Покупатель</option>
             <option value="supplier">Поставщик</option>
-            <option value="both">Оба</option>
+            <option value="both">Клиент / Поставщик</option>
           </select>
         </div>
         <div className="space-y-1">
@@ -123,17 +129,17 @@ export function CounterpartiesScreen({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="client@example.com"
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
           />
         </div>
         <div className="space-y-1">
-          <label className="text-xs font-medium text-slate-700">Телефон (E.164)</label>
+          <label className="text-xs font-medium text-slate-700">Телефон</label>
           <input
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="79001234567"
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
+            placeholder="+7 900 123-45-67"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
           />
         </div>
         <div className="space-y-1">
@@ -143,7 +149,7 @@ export function CounterpartiesScreen({
             value={inn}
             onChange={(e) => setInn(e.target.value)}
             placeholder="7701234567"
-            className="w-full h-[38px] rounded-lg border border-slate-300 px-3 text-xs font-mono"
+            className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
           />
         </div>
         <button

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Bot, CheckCircle2, Send, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
-import { formatRub } from "@/lib/format";
+import { formatActionKind, formatPct, formatRub, humanizeFinancialText } from "@/lib/format";
 import type { ChatHitlDraft, ChatResponse, ForecastOut, MemoryRuleHit, TenantOut } from "@/lib/types";
 
 interface ChatScreenProps {
@@ -23,12 +23,22 @@ interface ChatTurn {
 }
 
 const QUICK_CHIPS = [
-  "Закрой разрыв 10 декабря: дожим отказов СБП и открытые пакеты с учётом правил CFO",
-  "Какой прогноз остатка на 14 дней и сколько можно безопасно вывести?",
-  "Выстави счёт на 45 000 ₽ с учётом правил нашей компании",
+  {
+    label: "Закрыть разрыв 10 дек. с учётом правил CFO",
+    prompt: "Закрой разрыв 10 декабря: дожим отказов СБП и открытые пакеты с учётом правил CFO",
+  },
+  {
+    label: "Прогноз на 14 дней и безопасный вывод",
+    prompt: "Какой прогноз остатка на 14 дней и сколько можно безопасно вывести?",
+  },
+  {
+    label: "Выставить счёт на 45 000 ₽",
+    prompt: "Выстави счёт на 45 000 ₽ с учётом правил нашей компании",
+  },
 ];
 
-function renderFormattedText(text: string): React.ReactNode {
+function renderFormattedText(rawText: string): React.ReactNode {
+  const text = humanizeFinancialText(rawText);
   const segments = text.split(/(\*\*[^*]+\*\*)/g);
   return segments.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -58,7 +68,7 @@ export function ChatScreen({
     {
       id: "welcome",
       role: "assistant",
-      text: "Привет! Я YooCFO Agent — AI-казначей на базе Decimal-движка, памяти бизнеса и MCP ЮKassa. Задайте вопрос о прогнозе или попросите собрать антикризисный план / выставить счёт.",
+      text: "Привет! Я YooCFO Agent — AI-казначей на базе точного финансового движка, памяти бизнеса и ЮKassa. Задайте вопрос о прогнозе или попросите собрать антикризисный план / выставить счёт.",
     },
   ]);
 
@@ -86,8 +96,10 @@ export function ChatScreen({
     setApprovedPlans((prev) => ({ ...prev, [draft.plan_id]: true }));
   };
 
+  const hasUserMessages = turns.some((t) => t.role === "user");
+
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[310px_minmax(0,1fr)] gap-5 items-stretch">
+    <div className="grid grid-cols-1 xl:grid-cols-[296px_minmax(0,1fr)] gap-5 items-start">
       {/* Left Context Panel */}
       <div className="card-surface p-5 space-y-4">
         <div>
@@ -97,19 +109,19 @@ export function ChatScreen({
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
           <div className="flex justify-between">
             <span className="text-slate-500">Остаток:</span>
-            <span className="font-mono font-bold tabular-nums">
+            <span className="font-bold text-slate-900 tabular-nums">
               {formatRub(forecast?.starting_balance ?? 0)}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-500">Резерв:</span>
-            <span className="font-mono font-semibold tabular-nums">
+            <span className="font-semibold text-slate-800 tabular-nums">
               {formatRub(forecast?.safety_buffer ?? 0)}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-slate-500">Память:</span>
-            <span className="font-mono font-semibold uppercase text-emerald-700">
+            <span className="font-mono text-[11px] font-semibold uppercase text-emerald-700">
               {memoryBackend}
             </span>
           </div>
@@ -127,7 +139,7 @@ export function ChatScreen({
               {rules.map((r, idx) => (
                 <div
                   key={r.node_id ?? String(idx)}
-                  className="text-[11px] p-2.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-950"
+                  className="text-[11px] p-2.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-950 leading-relaxed"
                 >
                   {r.text}
                 </div>
@@ -137,8 +149,8 @@ export function ChatScreen({
         </div>
       </div>
 
-      {/* Chat Area */}
-      <div className="card-surface p-5 flex flex-col min-h-[560px]">
+      {/* Chat Area — clean compact height without giant whitespace */}
+      <div className="card-surface p-5 flex flex-col min-h-[440px]">
         <div className="flex-1 overflow-y-auto space-y-4 pr-1 max-h-[460px]">
           {turns.map((turn) => (
             <div
@@ -146,7 +158,7 @@ export function ChatScreen({
               className={`flex ${turn.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-xs space-y-2.5 ${
+                className={`max-w-[88%] rounded-2xl px-4 py-3 text-xs space-y-2.5 ${
                   turn.role === "user"
                     ? "text-white"
                     : "bg-slate-50 border border-slate-200 text-slate-900"
@@ -155,12 +167,12 @@ export function ChatScreen({
               >
                 {turn.role === "assistant" && (
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-                    <Bot className="w-3.5 h-3.5 text-blue-600" />
+                    <Bot className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
                     YooCFO Agent · Decimal Engine · {memoryBackend.toUpperCase()}
                   </div>
                 )}
 
-                <div className="whitespace-pre-wrap leading-relaxed">
+                <div className="whitespace-pre-wrap leading-relaxed tabular-nums">
                   {renderFormattedText(turn.text)}
                 </div>
 
@@ -171,9 +183,14 @@ export function ChatScreen({
                       Tool Trace
                     </div>
                     {turn.response.tool_trace.map((st) => (
-                      <div key={st.step} className="flex items-start justify-between gap-3">
-                        <span className="min-w-0 break-words leading-snug">
-                          {st.step}. <span className="text-blue-300">{st.tool}</span> — {st.summary}
+                      <div key={st.step} className="flex items-baseline justify-between gap-3">
+                        <span className="min-w-0 leading-snug">
+                          <span className="text-slate-500">{st.step}.</span>{" "}
+                          <span className="text-sky-300">{st.tool}</span>{" "}
+                          <span className="text-slate-400">—</span>{" "}
+                          <span className="text-slate-200">
+                            {humanizeFinancialText(st.summary)}
+                          </span>
                         </span>
                         <span className="text-slate-400 shrink-0 tabular-nums">
                           {st.latency_ms} ms
@@ -185,14 +202,20 @@ export function ChatScreen({
 
                 {/* Immutable HITL Draft Card inside Chat */}
                 {turn.response?.hitl_draft && (
-                  <div className="rounded-xl border-2 border-blue-200 bg-white p-3.5 space-y-2.5">
+                  <div
+                    className="rounded-xl border-2 bg-white p-3.5 space-y-2.5"
+                    style={{ borderColor: "var(--accent-border)" }}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700">
+                      <span
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold"
+                        style={{ color: "var(--accent-text)" }}
+                      >
                         <Sparkles className="w-3.5 h-3.5" />
-                        HITL-черновик #{turn.response.hitl_draft.item_id} (
-                        {turn.response.hitl_draft.action_kind})
+                        Черновик #{turn.response.hitl_draft.item_id} ·{" "}
+                        {formatActionKind(turn.response.hitl_draft.action_kind)}
                       </span>
-                      <span className="font-mono font-bold text-sm text-slate-900 tabular-nums whitespace-nowrap">
+                      <span className="font-bold text-sm text-slate-900 tabular-nums whitespace-nowrap">
                         {formatRub(turn.response.hitl_draft.amount)}
                       </span>
                     </div>
@@ -201,7 +224,7 @@ export function ChatScreen({
                       <span className="font-semibold text-slate-900">
                         {turn.response.hitl_draft.counterparty}
                       </span>{" "}
-                      · Скидка: {turn.response.hitl_draft.discount_pct}%
+                      · Скидка: {formatPct(turn.response.hitl_draft.discount_pct)}
                     </div>
                     {turn.response.hitl_draft.memory_badge && (
                       <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-100">
@@ -218,7 +241,7 @@ export function ChatScreen({
                     {approvedPlans[turn.response.hitl_draft.plan_id] ? (
                       <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                         <CheckCircle2 className="w-4 h-4" />
-                        Одобрено и отправлено в MCP ЮKassa!
+                        Одобрено и отправлено в ЮKassa
                       </div>
                     ) : (
                       <button
@@ -230,7 +253,7 @@ export function ChatScreen({
                         className="w-full h-9 rounded-lg btn-accent text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
-                        Одобрить и выставить через MCP ЮKassa
+                        Одобрить и выставить счёт
                       </button>
                     )}
                   </div>
@@ -240,19 +263,21 @@ export function ChatScreen({
           ))}
         </div>
 
-        {/* Quick Chips */}
-        <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5">
-          {QUICK_CHIPS.map((chip) => (
-            <button
-              key={chip}
-              type="button"
-              onClick={() => void handleSend(chip)}
-              className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[11px] text-slate-700 transition text-left"
-            >
-              {chip}
-            </button>
-          ))}
-        </div>
+        {/* Compact Quick Chips — collapse after first user message */}
+        {!hasUserMessages && (
+          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5">
+            {QUICK_CHIPS.map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                onClick={() => void handleSend(chip.prompt)}
+                className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/80 text-[11px] font-medium text-slate-700 transition"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Input Row */}
         <form
@@ -260,14 +285,14 @@ export function ChatScreen({
             e.preventDefault();
             void handleSend();
           }}
-          className="mt-3 flex gap-2"
+          className="mt-3 pt-3 border-t border-slate-100 flex gap-2"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Спросите про кассовый разрыв или дайте команду выставить счёт..."
-            className="flex-1 h-10 rounded-lg border border-slate-300 px-3.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            className="flex-1 h-10 rounded-lg border border-slate-300 px-3.5 text-xs ui-input"
           />
           <button
             type="submit"

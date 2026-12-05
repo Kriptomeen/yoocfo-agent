@@ -79,6 +79,10 @@ export default function YooCfoWorkspacePage() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [activeTab]);
+
   const loadTenantData = useCallback(
     async (tid: string, horizon: number) => {
       if (!tid) return;
@@ -568,6 +572,7 @@ export default function YooCfoWorkspacePage() {
           activePlan={activePlan}
           onVerifyPayments={handleVerifyPlan}
           onDeliver={handleDeliverInvoice}
+          onNavigate={setActiveTab}
           busyAction={busyAction}
         />
       )}
