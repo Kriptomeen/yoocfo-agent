@@ -6,7 +6,9 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.actions import router as actions_router
 from app.api.analytics import router as analytics_router
+from app.api.counterparties import router as counterparties_router
 from app.api.deps import AppContainer, build_container, get_container
 from app.api.forecast import router as forecast_router
 from app.api.obligations import router as obligations_router
@@ -85,6 +87,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(analytics_router)
     app.include_router(obligations_router)
     app.include_router(forecast_router)
+    app.include_router(actions_router)
+    app.include_router(counterparties_router)
 
     return app
 
