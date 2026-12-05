@@ -68,9 +68,11 @@ export function McpInspectorDrawer({ open, onClose, logs }: McpInspectorDrawerPr
     return ["all", ...uniq];
   }, [logs]);
 
+  const effectiveFilter = targets.includes(targetFilter) ? targetFilter : "all";
+
   const filtered = useMemo(
-    () => (targetFilter === "all" ? logs : logs.filter((l) => l.target === targetFilter)),
-    [logs, targetFilter]
+    () => (effectiveFilter === "all" ? logs : logs.filter((l) => l.target === effectiveFilter)),
+    [logs, effectiveFilter]
   );
 
   if (!open) return null;
@@ -130,7 +132,7 @@ export function McpInspectorDrawer({ open, onClose, logs }: McpInspectorDrawerPr
                 type="button"
                 onClick={() => setTargetFilter(t)}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition ${
-                  targetFilter === t
+                  effectiveFilter === t
                     ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                     : "bg-white/5 text-slate-400 hover:text-white border border-transparent"
                 }`}

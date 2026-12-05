@@ -8,8 +8,8 @@ interface SettingsScreenProps {
   tenant: TenantOut | null;
   rules: MemoryRuleHit[];
   onUpdatePolicy: (payload: Record<string, unknown>) => Promise<void>;
-  onAddRule: (ruleText: string) => Promise<void>;
-  onProbeGigaChat: () => Promise<{ ok: boolean; model: string; latency_ms: number } | null>;
+  onAddRule: (ruleText: string) => Promise<boolean>;
+  onProbeGigaChat: () => Promise<{ ok: boolean; model: string; latency_ms: number; error?: string } | null>;
   busyAction: boolean;
 }
 
@@ -23,6 +23,7 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const [openingBalance, setOpeningBalance] = useState("265000");
   const [safetyBuffer, setSafetyBuffer] = useState("50000");
+  const [monthlyTarget, setMonthlyTarget] = useState("1500000");
   const [maxDiscount, setMaxDiscount] = useState("5");
   const [maxAction, setMaxAction] = useState("500000");
   const [taxSystem, setTaxSystem] = useState(2);
@@ -35,6 +36,7 @@ export function SettingsScreen({
     if (!tenant) return;
     setOpeningBalance(tenant.opening_balance);
     setSafetyBuffer(tenant.safety_buffer);
+    setMonthlyTarget(tenant.monthly_revenue_target);
     setMaxDiscount(tenant.max_discount_pct);
     setMaxAction(tenant.max_single_action_amount);
     setTaxSystem(tenant.tax_system_code);
@@ -47,19 +49,20 @@ export function SettingsScreen({
     await onUpdatePolicy({
       opening_balance: openingBalance,
       safety_buffer: safetyBuffer,
+      monthly_revenue_target: monthlyTarget,
       max_discount_pct: maxDiscount,
       max_single_action_amount: maxAction,
       tax_system_code: taxSystem,
       default_vat_code: vatCode,
-      fallback_receipt_email: fallbackEmail || null,
+      fallback_receipt_email: fallbackEmail.trim() || null,
     });
   };
 
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRule.trim()) return;
-    await onAddRule(newRule.trim());
-    setNewRule("");
+    const ok = await onAddRule(newRule.trim());
+    if (ok) setNewRule("");
   };
 
   const handleTestGiga = async () => {
@@ -68,7 +71,11 @@ export function SettingsScreen({
     if (res?.ok) {
       setGigaStatus(`Подключено: ${res.model} (${res.latency_ms} мс, TLS Минцифры)`);
     } else {
-      setGigaStatus("Не подключён (работает детерминированный режим)");
+      setGigaStatus(
+        res?.error
+          ? `Ошибка подключения: ${res.error} (работает детерминированный режим)`
+          : "Не подключён (работает детерминированный режим)"
+      );
     }
   };
 
@@ -134,6 +141,18 @@ export function SettingsScreen({
                 className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
               />
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700">
+              План чистой выручки за месяц (₽)
+            </label>
+            <input
+              type="text"
+              value={monthlyTarget}
+              onChange={(e) => setMonthlyTarget(e.target.value)}
+              className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">

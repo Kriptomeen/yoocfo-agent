@@ -45,6 +45,12 @@ interface OverviewScreenProps {
   obligations: ObligationOut[];
   transactions: TransactionRow[];
   activePlan: ActionPlanOut | null;
+  maxDiscountPct: number;
+  onEditActionItem: (
+    planId: string,
+    itemId: number,
+    payload: { selected?: boolean; discount_pct?: number; expires_hours?: number }
+  ) => void;
   onApprovePlan: (planId: string) => void;
   onVerifyPlan: (planId: string) => void;
   onGeneratePlan: () => void;
@@ -58,6 +64,8 @@ export function OverviewScreen({
   obligations,
   transactions,
   activePlan,
+  maxDiscountPct,
+  onEditActionItem,
   onApprovePlan,
   onVerifyPlan,
   onGeneratePlan,
@@ -278,66 +286,118 @@ export function OverviewScreen({
 
         {planHasItems && activePlan ? (
           <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {activePlan.items.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm text-slate-900 truncate">
-                        {item.counterparty_slug}
-                      </span>
-                      <span className="badge-accent px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                        {formatActionKind(item.action_kind)}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                          item.execution_status === "paid"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : item.execution_status === "created"
-                              ? "bg-amber-100 text-amber-800"
-                              : item.execution_status === "failed"
-                                ? "bg-red-100 text-red-700"
-                                : "bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {formatExecutionStatus(item.execution_status)}
-                      </span>
+            {activePlan.items.map((item) => {
+              const isEditable = item.execution_status === "queued";
+              const discountOptions = Array.from(
+                new Set([0, 2, Math.min(5, Math.floor(maxDiscountPct)), Math.round(toNumber(item.discount_pct))])
+              )
+                .filter((d) => d >= 0 && d <= Math.max(maxDiscountPct, toNumber(item.discount_pct)))
+                .sort((a, b) => a - b);
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-xl border border-slate-200 p-3.5 flex flex-col justify-between gap-2 transition ${
+                    item.selected ? "bg-slate-50/60" : "bg-slate-100/50 opacity-65"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {isEditable && (
+                        <input
+                          type="checkbox"
+                          checked={item.selected}
+                          disabled={busyAction}
+                          onChange={(e) =>
+                            onEditActionItem(activePlan.id, item.id, {
+                              selected: e.target.checked,
+                            })
+                          }
+                          aria-label={`Включить действие для ${item.counterparty_slug}`}
+                          className="mt-1 rounded border-slate-300 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-sm text-slate-900 truncate">
+                            {item.counterparty_slug}
+                          </span>
+                          <span className="badge-accent px-1.5 py-0.5 rounded text-[10px] font-semibold">
+                            {formatActionKind(item.action_kind)}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              item.execution_status === "paid"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : item.execution_status === "created"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : item.execution_status === "failed"
+                                    ? "bg-red-100 text-red-700"
+                                    : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {formatExecutionStatus(item.execution_status)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">{item.description}</p>
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 line-clamp-2">{item.description}</p>
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-sm text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRub(item.final_amount)}
+                      </div>
+                      {isEditable ? (
+                        <select
+                          aria-label="Скидка"
+                          disabled={busyAction}
+                          value={Math.round(toNumber(item.discount_pct))}
+                          onChange={(e) =>
+                            onEditActionItem(activePlan.id, item.id, {
+                              discount_pct: Number(e.target.value),
+                            })
+                          }
+                          className="mt-1 h-6 rounded border border-slate-300 bg-white px-1.5 text-[11px] text-slate-700 tabular-nums"
+                        >
+                          {discountOptions.map((d) => (
+                            <option key={d} value={d}>
+                              скидка {d}%
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          скидка {formatPct(item.discount_pct)}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-sm text-slate-900 tabular-nums whitespace-nowrap">
-                      {formatRub(item.final_amount)}
+
+                  {item.memory_badge_reason && (
+                    <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-800">
+                      {item.memory_badge_reason}
                     </div>
-                    <div className="text-[11px] text-slate-500 tabular-nums">
-                      скидка {formatPct(item.discount_pct)}
+                  )}
+
+                  {item.error_message && (
+                    <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 text-red-700">
+                      {item.error_message}
                     </div>
-                  </div>
+                  )}
+
+                  {item.payment_link && (
+                    <a
+                      href={item.payment_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-medium hover:underline inline-flex items-center gap-1"
+                      style={{ color: "var(--accent)" }}
+                    >
+                      Открыть платёжную ссылку ЮKassa
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                 </div>
-
-                {item.memory_badge_reason && (
-                  <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-800">
-                    {item.memory_badge_reason}
-                  </div>
-                )}
-
-                {item.payment_link && (
-                  <a
-                    href={item.payment_link}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-medium hover:underline inline-flex items-center gap-1"
-                    style={{ color: "var(--accent)" }}
-                  >
-                    Открыть платёжную ссылку ЮKassa
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3">

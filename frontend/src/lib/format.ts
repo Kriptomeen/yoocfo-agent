@@ -18,25 +18,40 @@ export function formatPct(value: string | number | null | undefined): string {
   }).format(num)}%`;
 }
 
+function parseDateSafe(iso: string): { date: Date; isDateOnly: boolean } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (m) {
+    return {
+      date: new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))),
+      isDateOnly: true,
+    };
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return { date: d, isDateOnly: false };
+}
+
 export function formatShortDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const parsed = parseDateSafe(iso);
+  if (!parsed) return iso.slice(0, 10);
   return new Intl.DateTimeFormat("ru-RU", {
     day: "2-digit",
     month: "short",
-  }).format(d);
+    ...(parsed.isDateOnly ? { timeZone: "UTC" } : {}),
+  }).format(parsed.date);
 }
 
 export function formatFullDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const parsed = parseDateSafe(iso);
+  if (!parsed) return iso.slice(0, 10);
   return new Intl.DateTimeFormat("ru-RU", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(d);
+    ...(parsed.isDateOnly ? { timeZone: "UTC" } : {}),
+  }).format(parsed.date);
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
@@ -81,6 +96,10 @@ export function formatPlanStatus(status: string): string {
       return "Одобрен";
     case "executed":
       return "Исполнен";
+    case "partially_executed":
+      return "Частично исполнен";
+    case "failed":
+      return "Ошибка";
     case "closed":
       return "Закрыт";
     default:
@@ -174,6 +193,12 @@ export function formatCancelReason(reason: string | null | undefined): string {
       return "Недостаточно средств";
     case "expired_on_confirmation":
       return "Истёк срок оплаты";
+    case "issuer_unavailable":
+      return "Банк недоступен";
+    case "call_issuer":
+      return "Отклонено банком";
+    case "general_decline":
+      return "Отказ банка";
     default:
       return reason;
   }
@@ -184,8 +209,12 @@ export function formatCancelReason(reason: string | null | undefined): string {
  * in agent summaries and AI chat responses for consistent Russian financial typography.
  */
 export function humanizeFinancialText(text: string): string {
-  let out = text.replace(/(\d+(?:\.\d{1,2})?)\s*(?:RUB|₽)/g, (_m, numStr: string) =>
-    formatRub(numStr)
+  let out = text.replace(
+    /(\d{1,3}(?:[\s\u00A0]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(?:RUB|₽)/g,
+    (_m, intPart: string, fracPart: string | undefined) => {
+      const normalized = intPart.replace(/[\s\u00A0]/g, "") + (fracPart ? `.${fracPart}` : "");
+      return formatRub(normalized);
+    }
   );
   out = out.replace(/\b(20\d{2}-\d{2}-\d{2})\b/g, (_m, isoDate: string) =>
     formatFullDate(isoDate)
@@ -229,5 +258,5 @@ export function exportTransactionsCsv(
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

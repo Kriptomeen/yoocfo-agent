@@ -205,13 +205,13 @@ export function ForecastScreen({
               <AreaChart data={seriesData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="cashSplitFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2563EB" stopOpacity={0.18} />
-                    <stop offset={`${zeroOffsetPct}%`} stopColor="#2563EB" stopOpacity={0.04} />
+                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.18} />
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="var(--accent)" stopOpacity={0.04} />
                     <stop offset={`${zeroOffsetPct}%`} stopColor="#DC2626" stopOpacity={0.16} />
                     <stop offset="100%" stopColor="#DC2626" stopOpacity={0.28} />
                   </linearGradient>
                   <linearGradient id="cashSplitStroke" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset={`${zeroOffsetPct}%`} stopColor="#2563EB" stopOpacity={1} />
+                    <stop offset={`${zeroOffsetPct}%`} stopColor="var(--accent)" stopOpacity={1} />
                     <stop offset={`${zeroOffsetPct}%`} stopColor="#DC2626" stopOpacity={1} />
                   </linearGradient>
                 </defs>
@@ -227,6 +227,7 @@ export function ForecastScreen({
                   y={toNumber(forecast?.safety_buffer)}
                   stroke="#DC2626"
                   strokeDasharray="4 4"
+                  ifOverflow="extendDomain"
                 />
                 <Area
                   type="monotone"
@@ -333,7 +334,7 @@ export function ForecastScreen({
                   {analytics?.benchmark_metrics.manual_decline_reaction ?? "2–3 дня"}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
-                  60 сек (СБП)
+                  {analytics?.benchmark_metrics.agent_decline_reaction ?? "60 сек (СБП)"}
                 </span>
               </span>
             </div>

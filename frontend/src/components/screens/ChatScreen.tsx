@@ -2,7 +2,13 @@
 
 import React, { useState } from "react";
 import { Bot, CheckCircle2, Send, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
-import { formatActionKind, formatPct, formatRub, humanizeFinancialText } from "@/lib/format";
+import {
+  formatActionKind,
+  formatPct,
+  formatRub,
+  formatShortDate,
+  humanizeFinancialText,
+} from "@/lib/format";
 import type { ChatHitlDraft, ChatResponse, ForecastOut, MemoryRuleHit, TenantOut } from "@/lib/types";
 
 interface ChatScreenProps {
@@ -11,7 +17,7 @@ interface ChatScreenProps {
   rules: MemoryRuleHit[];
   memoryBackend: string;
   onSendChat: (message: string) => Promise<ChatResponse | null>;
-  onApproveDraft: (planId: string) => Promise<void>;
+  onApproveDraft: (planId: string) => Promise<boolean>;
   busyAction: boolean;
 }
 
@@ -22,30 +28,25 @@ interface ChatTurn {
   response?: ChatResponse;
 }
 
-const QUICK_CHIPS = [
-  {
-    label: "Закрыть разрыв 10 дек. с учётом правил CFO",
-    prompt: "Закрой разрыв 10 декабря: дожим отказов СБП и открытые пакеты с учётом правил CFO",
-  },
-  {
-    label: "Прогноз на 14 дней и безопасный вывод",
-    prompt: "Какой прогноз остатка на 14 дней и сколько можно безопасно вывести?",
-  },
-  {
-    label: "Выставить счёт на 45 000 ₽",
-    prompt: "Выстави счёт на 45 000 ₽ с учётом правил нашей компании",
-  },
-];
-
 function renderFormattedText(rawText: string): React.ReactNode {
   const text = humanizeFinancialText(rawText);
-  const segments = text.split(/(\*\*[^*]+\*\*)/g);
+  const segments = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return segments.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={idx} className="font-semibold">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1 py-0.5 rounded bg-slate-200/70 text-slate-800 font-mono text-[11px]"
+        >
+          {part.slice(1, -1)}
+        </code>
       );
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
@@ -92,9 +93,30 @@ export function ChatScreen({
   };
 
   const handleApprove = async (draft: ChatHitlDraft) => {
-    await onApproveDraft(draft.plan_id);
-    setApprovedPlans((prev) => ({ ...prev, [draft.plan_id]: true }));
+    const ok = await onApproveDraft(draft.plan_id);
+    if (ok) {
+      setApprovedPlans((prev) => ({ ...prev, [draft.plan_id]: true }));
+    }
   };
+
+  const gapDateLabel = forecast?.cash_gap_alert.first_gap_date
+    ? formatShortDate(forecast.cash_gap_alert.first_gap_date)
+    : "ближайший";
+  const horizon = forecast?.horizon_days ?? 14;
+  const quickChips = [
+    {
+      label: `Закрыть разрыв (${gapDateLabel}) с учётом правил CFO`,
+      prompt: `Закрой разрыв ${gapDateLabel}: дожим отказов СБП и открытые счета с учётом правил CFO`,
+    },
+    {
+      label: `Прогноз на ${horizon} дней и безопасный вывод`,
+      prompt: `Какой прогноз остатка на ${horizon} дней и сколько можно безопасно вывести?`,
+    },
+    {
+      label: "Выставить счёт на 45 000 ₽",
+      prompt: "Выставь счёт на 45 000 ₽ с учётом правил нашей компании",
+    },
+  ];
 
   const hasUserMessages = turns.some((t) => t.role === "user");
 
@@ -266,7 +288,7 @@ export function ChatScreen({
         {/* Compact Quick Chips — collapse after first user message */}
         {!hasUserMessages && (
           <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5">
-            {QUICK_CHIPS.map((chip) => (
+            {quickChips.map((chip) => (
               <button
                 key={chip.label}
                 type="button"

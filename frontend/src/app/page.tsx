@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { McpInspectorDrawer } from "@/components/inspector/McpInspectorDrawer";
 import { AppShell } from "@/components/layout/AppShell";
 import { OnboardingModal } from "@/components/modals/OnboardingModal";
@@ -57,9 +57,27 @@ export default function YooCfoWorkspacePage() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
+  const bootedRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+
   const showToast = useCallback((kind: "ok" | "err", text: string) => {
     setToast({ kind, text });
-    window.setTimeout(() => setToast(null), 4500);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   const handleError = useCallback(
@@ -86,23 +104,11 @@ export default function YooCfoWorkspacePage() {
   const loadTenantData = useCallback(
     async (tid: string, horizon: number) => {
       if (!tid) return;
+      const seq = ++loadSeqRef.current;
       try {
-        const [
-          sess,
-          an,
-          fc,
-          obs,
-          txs,
-          cats,
-          pls,
-          invs,
-          cps,
-          rls,
-          logs,
-        ] = await Promise.all([
+        const [sess, an, obs, txs, cats, pls, invs, cps, rls, logs] = await Promise.all([
           api.createSession("Финдиректор (CFO)", tid),
           api.getAnalyticsSummary(tid),
-          api.getForecast(tid, horizon),
           api.listObligations(tid),
           api.listTransactions(tid),
           api.listCategories(tid),
@@ -112,6 +118,11 @@ export default function YooCfoWorkspacePage() {
           api.listRules(tid),
           api.listMcpLogs(tid),
         ]);
+        const activePlanForForecast = pls.items.find((p) =>
+          p.items.some((it) => it.selected && (it.execution_status === "queued" || it.execution_status === "created"))
+        );
+        const fc = await api.getForecast(tid, horizon, activePlanForForecast?.id ?? null);
+        if (seq !== loadSeqRef.current) return;
         setSessionToken(sess.session_token);
         setAnalytics(an);
         setForecast(fc);
@@ -125,30 +136,31 @@ export default function YooCfoWorkspacePage() {
         setMemoryBackend(rls.memory_backend);
         setMcpLogs(logs.items);
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         handleError(err);
       }
     },
     [handleError]
   );
 
-  const bootstrap = useCallback(async () => {
-    try {
-      const [h, tList] = await Promise.all([api.health(), api.listTenants()]);
-      setMemoryBackend(h.memory_backend);
-      setTenants(tList.items);
-      if (tList.items.length > 0) {
-        const firstId = tList.items[0].id;
-        setActiveTenantId(firstId);
-        await loadTenantData(firstId, horizonDays);
-      }
-    } catch (err) {
-      handleError(err);
-    }
-  }, [handleError, horizonDays, loadTenantData]);
-
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    if (bootedRef.current) return;
+    bootedRef.current = true;
+    void (async () => {
+      try {
+        const [h, tList] = await Promise.all([api.health(), api.listTenants()]);
+        setMemoryBackend(h.memory_backend);
+        setTenants(tList.items);
+        if (tList.items.length > 0) {
+          const firstId = tList.items[0].id;
+          setActiveTenantId(firstId);
+          await loadTenantData(firstId, 14);
+        }
+      } catch (err) {
+        handleError(err);
+      }
+    })();
+  }, [handleError, loadTenantData]);
 
   const activeTenant = tenants.find((t) => t.id === activeTenantId) ?? null;
   const activePlan = plans[0] ?? null;
@@ -161,10 +173,16 @@ export default function YooCfoWorkspacePage() {
   const handleChangeHorizon = async (days: number) => {
     setHorizonDays(days);
     if (activeTenantId) {
+      const seq = ++loadSeqRef.current;
       try {
-        const fc = await api.getForecast(activeTenantId, days, activePlan?.id);
+        const planForFc = plans.find((p) =>
+          p.items.some((it) => it.selected && (it.execution_status === "queued" || it.execution_status === "created"))
+        );
+        const fc = await api.getForecast(activeTenantId, days, planForFc?.id ?? null);
+        if (seq !== loadSeqRef.current) return;
         setForecast(fc);
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         handleError(err);
       }
     }
@@ -201,18 +219,55 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  const handleApprovePlan = async (planId: string) => {
-    if (!activeTenantId || !sessionToken) return;
+  const handleEditActionItem = async (
+    planId: string,
+    itemId: number,
+    payload: { selected?: boolean; discount_pct?: number; expires_hours?: number }
+  ): Promise<boolean> => {
+    if (!activeTenantId) return false;
+    setBusyAction(true);
+    try {
+      await api.editActionItem(activeTenantId, planId, itemId, payload);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Параметры действия обновлены и проверены PolicyGuard");
+      return true;
+    } catch (err) {
+      handleError(err);
+      return false;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleApprovePlan = async (planId: string): Promise<boolean> => {
+    if (!activeTenantId || !sessionToken) return false;
     setBusyAction(true);
     try {
       const res = await api.approveAndExecutePlan(activeTenantId, planId, sessionToken);
       await loadTenantData(activeTenantId, horizonDays);
+      if (res.executed_count === 0 && res.failed_count > 0) {
+        const firstErr = res.items.find((i) => i.error_message)?.error_message;
+        showToast(
+          "err",
+          `Не удалось выставить ссылки (${res.failed_count} ошибок)${firstErr ? `: ${firstErr}` : ""}`
+        );
+        return false;
+      }
+      if (res.failed_count > 0) {
+        showToast(
+          "err",
+          `Частично исполнено: ${res.executed_count} создано, ${res.failed_count} с ошибкой`
+        );
+        return true;
+      }
       showToast(
         "ok",
         `Исполнено через MCP ЮKassa: ${res.executed_count} (подтвердил: ${res.approved_by})`
       );
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -235,15 +290,50 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
+  const handleVerifyAllPendingPlans = async () => {
+    if (!activeTenantId) return;
+    const targetPlans = plans.filter((p) =>
+      p.items.some((i) => i.execution_status === "created")
+    );
+    const ids = targetPlans.length > 0 ? targetPlans.map((p) => p.id) : activePlan ? [activePlan.id] : [];
+    if (ids.length === 0) return;
+    setBusyAction(true);
+    try {
+      let totalPaid = 0;
+      let totalRecovered = 0;
+      for (const pid of ids) {
+        const res = await api.verifyPlanPayments(activeTenantId, pid);
+        totalPaid += res.newly_paid_count;
+        totalRecovered += Number(res.recovered_amount || 0);
+      }
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast(
+        "ok",
+        `Проверено планов (${ids.length}): оплачено ${totalPaid} на сумму ${totalRecovered.toFixed(2)} ₽`
+      );
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleRecoverSbp = async (paymentId: string) => {
     if (!activeTenantId || !sessionToken) return;
     setBusyAction(true);
     try {
       const res = await api.recoverSbp(activeTenantId, paymentId, sessionToken);
       await loadTenantData(activeTenantId, horizonDays);
+      if (res.execution_status !== "created") {
+        showToast(
+          "err",
+          `Не удалось создать ссылку СБП (${res.execution_status})${res.error_message ? `: ${res.error_message}` : ""}`
+        );
+        return;
+      }
       showToast(
         "ok",
-        `Ссылка СБП создана (${res.execution_status}) — спасение ${res.rescued_gmv_target_rub} ₽`
+        `Ссылка СБП создана — спасение ${res.rescued_gmv_target_rub} ₽`
       );
     } catch (err) {
       handleError(err);
@@ -311,15 +401,17 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  const handleCreateObligation = async (payload: Record<string, unknown>) => {
-    if (!activeTenantId) return;
+  const handleCreateObligation = async (payload: Record<string, unknown>): Promise<boolean> => {
+    if (!activeTenantId) return false;
     setBusyAction(true);
     try {
       await api.createObligation(activeTenantId, payload);
       await loadTenantData(activeTenantId, horizonDays);
       showToast("ok", "Обязательство добавлено в календарь");
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -329,8 +421,8 @@ export default function YooCfoWorkspacePage() {
     if (!activeTenantId) return;
     setBusyAction(true);
     try {
-      const next = new Date(ob.due_date);
-      next.setDate(next.getDate() + days);
+      const [y, m, d] = ob.due_date.split("-").map(Number);
+      const next = new Date(Date.UTC(y, m - 1, d + days));
       await api.updateObligation(activeTenantId, ob.id, {
         due_date: next.toISOString().slice(0, 10),
       });
@@ -374,29 +466,35 @@ export default function YooCfoWorkspacePage() {
   const handleDeliverInvoice = async (
     invoiceId: string,
     payload: { channel: "telegram" | "email"; target: string; message_text: string }
-  ) => {
-    if (!activeTenantId) return;
+  ): Promise<boolean> => {
+    if (!activeTenantId) return false;
     setBusyAction(true);
     try {
-      await api.deliverInvoice(activeTenantId, invoiceId, payload);
+      const res = await api.deliverInvoice(activeTenantId, invoiceId, payload);
       await loadTenantData(activeTenantId, horizonDays);
-      showToast("ok", `Ссылка отправлена (${payload.channel})`);
+      const suffix =
+        res.delivery_mode === "telegram_bot_api" ? "Telegram Bot API" : "журнал доставки (демо)";
+      showToast("ok", `Ссылка отправлена (${payload.channel} · ${suffix})`);
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleCreateCounterparty = async (payload: Record<string, unknown>) => {
-    if (!activeTenantId) return;
+  const handleCreateCounterparty = async (payload: Record<string, unknown>): Promise<boolean> => {
+    if (!activeTenantId) return false;
     setBusyAction(true);
     try {
       await api.createCounterparty(activeTenantId, payload);
       await loadTenantData(activeTenantId, horizonDays);
       showToast("ok", "Контрагент сохранён");
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -429,15 +527,17 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  const handleAddRule = async (ruleText: string) => {
-    if (!activeTenantId) return;
+  const handleAddRule = async (ruleText: string): Promise<boolean> => {
+    if (!activeTenantId) return false;
     setBusyAction(true);
     try {
       const res = await api.addRule(activeTenantId, ruleText);
       setRules(res.items);
       showToast("ok", `Правило CFO сохранено в ${res.memory_backend.toUpperCase()}`);
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -465,7 +565,7 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  const handleCreateTenant = async (payload: Record<string, unknown>) => {
+  const handleCreateTenant = async (payload: Record<string, unknown>): Promise<boolean> => {
     setBusyAction(true);
     try {
       const res = await api.createTenant(payload);
@@ -473,8 +573,10 @@ export default function YooCfoWorkspacePage() {
       setActiveTenantId(res.tenant.id);
       await loadTenantData(res.tenant.id, horizonDays);
       showToast("ok", `Касса «${res.tenant.name}» подключена за 60 сек без кода!`);
+      return true;
     } catch (err) {
       handleError(err);
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -520,21 +622,27 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "overview" && (
         <OverviewScreen
+          key={activeTenantId}
           analytics={analytics}
           forecast={forecast}
           obligations={obligations}
           transactions={transactions}
           activePlan={activePlan}
+          maxDiscountPct={Number(activeTenant?.max_discount_pct ?? 5)}
+          onEditActionItem={(planId, itemId, payload) =>
+            void handleEditActionItem(planId, itemId, payload)
+          }
           onApprovePlan={(id) => void handleApprovePlan(id)}
           onVerifyPlan={(id) => void handleVerifyPlan(id)}
           onGeneratePlan={() => void handleRunCashGuard()}
-          busyAction={busyAction}
+          busyAction={busyAction || runningGuard}
           onNavigate={setActiveTab}
         />
       )}
 
       {activeTab === "forecast" && (
         <ForecastScreen
+          key={activeTenantId}
           analytics={analytics}
           forecast={forecast}
           rules={rules}
@@ -545,6 +653,7 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "operations" && (
         <OperationsScreen
+          key={activeTenantId}
           transactions={transactions}
           categories={categories}
           onRetagPayment={handleRetagPayment}
@@ -556,6 +665,7 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "calendar" && (
         <CalendarScreen
+          key={activeTenantId}
           forecast={forecast}
           obligations={obligations}
           onCreateObligation={handleCreateObligation}
@@ -568,9 +678,11 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "invoices" && (
         <InvoicesScreen
+          key={activeTenantId}
           invoices={invoices}
           activePlan={activePlan}
-          onVerifyPayments={handleVerifyPlan}
+          sendReceipts={activeTenant?.send_receipts ?? true}
+          onVerifyPayments={handleVerifyAllPendingPlans}
           onDeliver={handleDeliverInvoice}
           onNavigate={setActiveTab}
           busyAction={busyAction}
@@ -579,6 +691,7 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "counterparties" && (
         <CounterpartiesScreen
+          key={activeTenantId}
           counterparties={counterparties}
           onCreateCounterparty={handleCreateCounterparty}
           busyAction={busyAction}
@@ -587,6 +700,7 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "chat" && (
         <ChatScreen
+          key={activeTenantId}
           tenant={activeTenant}
           forecast={forecast}
           rules={rules}
@@ -599,6 +713,7 @@ export default function YooCfoWorkspacePage() {
 
       {activeTab === "settings" && (
         <SettingsScreen
+          key={activeTenantId}
           tenant={activeTenant}
           rules={rules}
           onUpdatePolicy={handleUpdatePolicy}

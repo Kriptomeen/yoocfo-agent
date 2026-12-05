@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Lock, Plus, Trash2 } from "lucide-react";
 import {
   formatFullDate,
@@ -14,7 +14,7 @@ import type { ForecastOut, ObligationOut } from "@/lib/types";
 interface CalendarScreenProps {
   forecast: ForecastOut | null;
   obligations: ObligationOut[];
-  onCreateObligation: (payload: Record<string, unknown>) => Promise<void>;
+  onCreateObligation: (payload: Record<string, unknown>) => Promise<boolean>;
   onShiftObligation: (ob: ObligationOut, days: number) => Promise<void>;
   onMarkPaid: (ob: ObligationOut) => Promise<void>;
   onDeleteObligation: (obId: number) => Promise<void>;
@@ -36,9 +36,17 @@ export function CalendarScreen({
   const [dueDate, setDueDate] = useState(
     forecast?.series[4]?.date ?? new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10)
   );
+  const [dateTouched, setDateTouched] = useState(false);
   const [recurrence, setRecurrence] = useState<"once" | "weekly" | "monthly">("monthly");
   const [isCritical, setIsCritical] = useState(true);
 
+  useEffect(() => {
+    if (!dateTouched && forecast?.series[4]?.date) {
+      setDueDate(forecast.series[4].date);
+    }
+  }, [forecast, dateTouched]);
+
+  const horizon = forecast?.horizon_days ?? 14;
   const unpaidTotal = obligations
     .filter((o) => !o.is_paid)
     .reduce((acc, o) => acc + toNumber(o.amount_value), 0);
@@ -47,7 +55,7 @@ export function CalendarScreen({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await onCreateObligation({
+    const ok = await onCreateObligation({
       title: title.trim(),
       category_name: category,
       amount_value: amount,
@@ -55,7 +63,7 @@ export function CalendarScreen({
       recurrence,
       is_critical: isCritical,
     });
-    setTitle("");
+    if (ok) setTitle("");
   };
 
   return (
@@ -75,7 +83,7 @@ export function CalendarScreen({
           </div>
         </div>
         <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Минимум остатка (14 дн.)</div>
+          <div className="text-xs text-slate-500">Минимум остатка ({horizon} дн.)</div>
           <div
             className={`mt-1 font-bold text-xl tracking-tight tabular-nums whitespace-nowrap ${
               forecast?.cash_gap_alert.has_gap ? "text-red-600" : "text-emerald-700"
@@ -86,11 +94,11 @@ export function CalendarScreen({
         </div>
       </div>
 
-      {/* 14-day Calendar Grid (7x2) — distinguishes outflow days vs carried deficit days */}
+      {/* Dynamic Calendar Grid — distinguishes outflow days vs carried deficit days */}
       <div className="card-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Сетка платежей на 14 дней (нажмите на дату для добавления)
+            Сетка платежей на {horizon} дней (нажмите на дату для добавления)
           </h3>
           <div className="flex items-center gap-3 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1.5">
@@ -107,7 +115,7 @@ export function CalendarScreen({
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-          {(forecast?.series ?? []).slice(0, 14).map((pt) => {
+          {(forecast?.series ?? []).map((pt) => {
             const bal = toNumber(pt.base_balance);
             const out = toNumber(pt.scheduled_outflows);
             const isGap = bal < safety;
@@ -117,7 +125,10 @@ export function CalendarScreen({
               <button
                 key={pt.date}
                 type="button"
-                onClick={() => setDueDate(pt.date)}
+                onClick={() => {
+                  setDateTouched(true);
+                  setDueDate(pt.date);
+                }}
                 className={`text-left p-2.5 rounded-xl border transition ${
                   isOutflowDay && isGap
                     ? "bg-red-50 border-red-300 border-l-[3px] border-l-rose-600 hover:border-red-400"
@@ -292,7 +303,10 @@ export function CalendarScreen({
               <input
                 type="date"
                 value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
+                onChange={(e) => {
+                  setDateTouched(true);
+                  setDueDate(e.target.value);
+                }}
                 className="w-full h-10 rounded-lg border border-slate-300 px-2.5 text-xs tabular-nums ui-input"
                 required
               />

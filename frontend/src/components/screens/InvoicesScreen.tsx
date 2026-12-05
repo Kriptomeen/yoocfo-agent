@@ -8,11 +8,12 @@ import type { ActionPlanOut, InvoiceOut, NavTab } from "@/lib/types";
 interface InvoicesScreenProps {
   invoices: InvoiceOut[];
   activePlan: ActionPlanOut | null;
-  onVerifyPayments: (planId: string) => Promise<void>;
+  sendReceipts: boolean;
+  onVerifyPayments: () => Promise<void>;
   onDeliver: (
     invoiceId: string,
     payload: { channel: "telegram" | "email"; target: string; message_text: string }
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onNavigate?: (tab: NavTab) => void;
   busyAction: boolean;
 }
@@ -20,6 +21,7 @@ interface InvoicesScreenProps {
 export function InvoicesScreen({
   invoices,
   activePlan,
+  sendReceipts,
   onVerifyPayments,
   onDeliver,
   onNavigate,
@@ -42,12 +44,12 @@ export function InvoicesScreen({
   const handleSendDeliver = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliverTargetId) return;
-    await onDeliver(deliverTargetId, {
+    const ok = await onDeliver(deliverTargetId, {
       channel,
       target: recipient,
       message_text: msgText,
     });
-    setDeliverTargetId(null);
+    if (ok) setDeliverTargetId(null);
   };
 
   return (
@@ -66,7 +68,7 @@ export function InvoicesScreen({
             <button
               type="button"
               disabled={busyAction || invoices.length === 0}
-              onClick={() => void onVerifyPayments(activePlan.id)}
+              onClick={() => void onVerifyPayments()}
               className="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${busyAction ? "animate-spin" : ""}`} />
@@ -144,7 +146,9 @@ export function InvoicesScreen({
                       >
                         {formatPaymentStatus(inv.status)}
                       </span>
-                      <span className="ml-1.5 text-[10px] font-semibold text-slate-500">54-ФЗ</span>
+                      {sendReceipts && (
+                        <span className="ml-1.5 text-[10px] font-semibold text-slate-500">54-ФЗ</span>
+                      )}
                     </td>
                     <td className="py-3 pl-3 text-right whitespace-nowrap space-x-1.5">
                       {inv.url && (

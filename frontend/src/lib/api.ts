@@ -16,7 +16,13 @@ import type {
   TransactionRow,
 } from "./types";
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/$/, "");
+const RAW_API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE !== undefined
+    ? process.env.NEXT_PUBLIC_API_BASE
+    : process.env.NODE_ENV === "development"
+      ? "http://127.0.0.1:8000"
+      : "";
+const API_BASE = RAW_API_BASE.replace(/\/$/, "");
 
 export class ApiClientError extends Error {
   readonly code: string;
@@ -58,11 +64,24 @@ async function requestJson<T>(
     }
   }
   if (!resp.ok) {
-    const errBody = parsed as ApiErrorBody & { detail?: string | ApiErrorBody };
+    const errBody = parsed as ApiErrorBody & {
+      detail?: string | ApiErrorBody | Array<{ msg?: string; loc?: unknown[] }>;
+    };
     if (errBody.error) {
       throw new ApiClientError(resp.status, errBody.error.code, errBody.error.message);
     }
-    if (typeof errBody.detail === "object" && errBody.detail?.error) {
+    if (Array.isArray(errBody.detail) && errBody.detail.length > 0) {
+      const firstMsg = errBody.detail
+        .map((d) => d.msg)
+        .filter(Boolean)
+        .join("; ");
+      throw new ApiClientError(
+        resp.status,
+        "VALIDATION_ERROR",
+        firstMsg || `Ошибка валидации (${resp.status})`
+      );
+    }
+    if (typeof errBody.detail === "object" && !Array.isArray(errBody.detail) && errBody.detail?.error) {
       throw new ApiClientError(
         resp.status,
         errBody.detail.error.code,
@@ -248,6 +267,7 @@ export const api = {
       mcp_object_id: string | null;
       payment_link: string | null;
       execution_status: string;
+      error_message?: string | null;
       rescued_gmv_target_rub: string;
     }>(
       `/api/v1/tenants/${tenantId}/action-plans/recover-sbp`,
@@ -263,7 +283,12 @@ export const api = {
     invoiceId: string,
     payload: { channel: "telegram" | "email"; target: string; message_text: string }
   ) =>
-    requestJson<{ delivered: boolean; channel: string; delivered_at: string }>(
+    requestJson<{
+      delivered: boolean;
+      delivery_mode?: string;
+      channel: string;
+      delivered_at: string;
+    }>(
       `/api/v1/tenants/${tenantId}/invoices/${invoiceId}/deliver`,
       { method: "POST", body: JSON.stringify(payload) }
     ),
@@ -311,7 +336,7 @@ export const api = {
     ),
 
   probeGigaChat: (tenantId: string, payload: Record<string, unknown>) =>
-    requestJson<{ ok: boolean; model: string; latency_ms: number }>(
+    requestJson<{ ok: boolean; model: string; latency_ms: number; error?: string }>(
       `/api/v1/tenants/${tenantId}/gigachat/probe`,
       { method: "POST", body: JSON.stringify(payload) }
     ),

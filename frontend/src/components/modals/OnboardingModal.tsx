@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, PlugZap, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, PlugZap, X } from "lucide-react";
 
 interface OnboardingModalProps {
   open: boolean;
@@ -12,7 +12,7 @@ interface OnboardingModalProps {
     available_tools: string[];
     latency_ms: number;
   } | null>;
-  onCreateTenant: (payload: Record<string, unknown>) => Promise<void>;
+  onCreateTenant: (payload: Record<string, unknown>) => Promise<boolean>;
   busyAction: boolean;
 }
 
@@ -36,27 +36,31 @@ export function OnboardingModal({
   const [rule, setRule] = useState(
     "VIP-клиентам не предлагать скидку — сначала мягкое напоминание с 0%."
   );
-  const [probeInfo, setProbeInfo] = useState<string | null>(null);
+  const [probeState, setProbeState] = useState<{
+    kind: "loading" | "ok" | "err";
+    text: string;
+  } | null>(null);
 
   if (!open) return null;
 
   const handleProbe = async () => {
     if (!mcpToken.trim()) return;
-    setProbeInfo("Проверяем подключение...");
+    setProbeState({ kind: "loading", text: "Проверяем подключение..." });
     const res = await onProbeMcp({ mcp_url: mcpUrl, mcp_token: mcpToken.trim() });
     if (res?.ok) {
-      setProbeInfo(
-        `Подключено! Доступно ${res.available_tools.length} инструментов (${res.latency_ms} мс)`
-      );
+      setProbeState({
+        kind: "ok",
+        text: `Подключено! Доступно ${res.available_tools.length} инструментов (${res.latency_ms} мс)`,
+      });
     } else {
-      setProbeInfo("Не удалось проверить токен");
+      setProbeState({ kind: "err", text: "Не удалось проверить токен" });
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !mcpToken.trim()) return;
-    await onCreateTenant({
+    const ok = await onCreateTenant({
       name: name.trim(),
       industry_preset: industry,
       timezone: "Europe/Moscow",
@@ -71,10 +75,12 @@ export function OnboardingModal({
       max_discount_pct: maxDiscount,
       constitution_rules: rule.trim() ? [rule.trim()] : [],
     });
-    setName("");
-    setMcpToken("");
-    setProbeInfo(null);
-    onClose();
+    if (ok) {
+      setName("");
+      setMcpToken("");
+      setProbeState(null);
+      onClose();
+    }
   };
 
   return (
@@ -164,10 +170,19 @@ export function OnboardingModal({
               <PlugZap className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
               Проверить подключение
             </button>
-            {probeInfo && (
-              <span className="text-[11px] font-medium text-emerald-700 inline-flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                {probeInfo}
+            {probeState && (
+              <span
+                className={`text-[11px] font-medium inline-flex items-center gap-1 ${
+                  probeState.kind === "ok"
+                    ? "text-emerald-700"
+                    : probeState.kind === "err"
+                      ? "text-rose-700"
+                      : "text-slate-600"
+                }`}
+              >
+                {probeState.kind === "ok" && <CheckCircle2 className="w-3.5 h-3.5" />}
+                {probeState.kind === "err" && <AlertCircle className="w-3.5 h-3.5" />}
+                {probeState.text}
               </span>
             )}
           </div>

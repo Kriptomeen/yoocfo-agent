@@ -247,7 +247,11 @@ export function OperationsScreen({
           <input
             type="text"
             value={refundAmount}
-            onChange={(e) => setRefundAmount(e.target.value)}
+            onChange={(e) => {
+              setRefundAmount(e.target.value);
+              setRefundPreview(null);
+              setRefundResult(null);
+            }}
             className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs tabular-nums ui-input"
             required
           />
@@ -258,7 +262,11 @@ export function OperationsScreen({
           <input
             type="text"
             value={refundReason}
-            onChange={(e) => setRefundReason(e.target.value)}
+            onChange={(e) => {
+              setRefundReason(e.target.value);
+              setRefundPreview(null);
+              setRefundResult(null);
+            }}
             className="w-full h-10 rounded-lg border border-slate-300 px-3 text-xs ui-input"
             required
           />

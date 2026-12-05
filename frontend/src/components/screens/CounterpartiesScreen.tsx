@@ -7,7 +7,7 @@ import type { CounterpartyOut } from "@/lib/types";
 
 interface CounterpartiesScreenProps {
   counterparties: CounterpartyOut[];
-  onCreateCounterparty: (payload: Record<string, unknown>) => Promise<void>;
+  onCreateCounterparty: (payload: Record<string, unknown>) => Promise<boolean>;
   busyAction: boolean;
 }
 
@@ -25,17 +25,19 @@ export function CounterpartiesScreen({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await onCreateCounterparty({
+    const ok = await onCreateCounterparty({
       name: name.trim(),
       role,
       email: email.trim() || null,
       phone: phone.trim() || null,
       inn: inn.trim() || null,
     });
-    setName("");
-    setEmail("");
-    setPhone("");
-    setInn("");
+    if (ok) {
+      setName("");
+      setEmail("");
+      setPhone("");
+      setInn("");
+    }
   };
 
   return (
