@@ -9,9 +9,10 @@ import {
   formatShortDate,
   toNumber,
 } from "@/lib/format";
-import type { ForecastOut, ObligationOut } from "@/lib/types";
+import type { AnalyticsSummary, ForecastOut, ObligationOut } from "@/lib/types";
 
 interface CalendarScreenProps {
+  analytics: AnalyticsSummary | null;
   forecast: ForecastOut | null;
   obligations: ObligationOut[];
   onCreateObligation: (payload: Record<string, unknown>) => Promise<boolean>;
@@ -31,6 +32,7 @@ function weekdayShortRu(iso: string): string {
 }
 
 export function CalendarScreen({
+  analytics,
   forecast,
   obligations,
   onCreateObligation,
@@ -59,6 +61,19 @@ export function CalendarScreen({
   const horizon = forecast?.horizon_days ?? 14;
   const startingBalance = toNumber(forecast?.starting_balance);
   const safety = toNumber(forecast?.safety_buffer);
+  const actualNet = toNumber(analytics?.net_revenue);
+  const forecastExpectedIn = (forecast?.series ?? []).reduce(
+    (acc, pt) => acc + toNumber(pt.expected_inflows),
+    0
+  );
+  const forecastPlanIn = (forecast?.series ?? []).reduce(
+    (acc, pt) => acc + toNumber(pt.plan_inflows),
+    0
+  );
+  const horizonOutflows = (forecast?.series ?? []).reduce(
+    (acc, pt) => acc + toNumber(pt.scheduled_outflows),
+    0
+  );
   const unpaidTotal = obligations
     .filter((o) => !o.is_paid)
     .reduce((acc, o) => acc + toNumber(o.amount_value), 0);
@@ -66,10 +81,13 @@ export function CalendarScreen({
     .filter((o) => !o.is_paid && o.is_critical)
     .reduce((acc, o) => acc + toNumber(o.amount_value), 0);
 
-  // Coverage ratio: available funds above safety buffer vs upcoming obligations
+  // Coverage ratio: available funds above safety buffer + expected inflows vs horizon outflows
   const spendableNow = Math.max(0, startingBalance - safety);
+  const totalOutRef = horizonOutflows > 0 ? horizonOutflows : unpaidTotal;
   const coveragePct =
-    unpaidTotal > 0 ? Math.min(100, Math.round((spendableNow / unpaidTotal) * 100)) : 100;
+    totalOutRef > 0
+      ? Math.min(100, Math.round(((spendableNow + forecastExpectedIn) / totalOutRef) * 100))
+      : 100;
 
   const obligationsByDate = useMemo(() => {
     const map = new Map<string, ObligationOut[]>();
@@ -113,37 +131,33 @@ export function CalendarScreen({
 
   return (
     <div className="space-y-5">
-      {/* 4 KPIs + Coverage Meter */}
+      {/* 4 KPIs — 100% live DB inflows, outflows, balance & reserve coverage */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Доступно сейчас</div>
+          <div className="text-xs text-slate-500">Доступно сейчас (с БД)</div>
           <div className="mt-1 font-bold text-xl tracking-tight text-slate-900 tabular-nums whitespace-nowrap">
             {formatRub(startingBalance)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Сверх резерва: <span className="font-semibold text-emerald-700">{formatRub(spendableNow)}</span>
+            Факт ЮKassa (30д): <span className="font-semibold text-emerald-700">+{formatRub(actualNet)}</span>
           </div>
         </div>
         <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Запланировано к списанию</div>
+          <div className="text-xs text-slate-500">Приход за {horizon} дн. (прогноз)</div>
+          <div className="mt-1 font-bold text-xl tracking-tight text-emerald-700 tabular-nums whitespace-nowrap">
+            +{formatRub(forecastExpectedIn + forecastPlanIn)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            База: {formatRub(forecastExpectedIn)} · AI-план: +{formatRub(forecastPlanIn)}
+          </div>
+        </div>
+        <div className="card-surface p-4">
+          <div className="text-xs text-slate-500">Расход по календарю ({horizon} дн.)</div>
           <div className="mt-1 font-bold text-xl tracking-tight text-rose-600 tabular-nums whitespace-nowrap">
-            −{formatRub(unpaidTotal)}
+            −{formatRub(totalOutRef)}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Из них критичных: <span className="font-semibold text-slate-700">{formatRub(criticalTotal)}</span>
-          </div>
-        </div>
-        <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Минимум остатка ({horizon} дн.)</div>
-          <div
-            className={`mt-1 font-bold text-xl tracking-tight tabular-nums whitespace-nowrap ${
-              forecast?.cash_gap_alert.has_gap ? "text-red-600" : "text-emerald-700"
-            }`}
-          >
-            {formatRub(forecast?.cash_gap_alert.min_base_balance ?? 0)}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Неснижаемый резерв: {formatRub(safety)}
+            Критичных: <span className="font-semibold text-slate-700">{formatRub(criticalTotal)}</span>
           </div>
         </div>
         <div className="card-surface p-4 flex flex-col justify-between">
@@ -165,10 +179,10 @@ export function CalendarScreen({
               style={{ width: `${coveragePct}%` }}
             />
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-slate-500 tabular-nums">
             {forecast?.cash_gap_alert.has_gap
-              ? `Не хватает ${formatRub(forecast.cash_gap_alert.max_deficit_amount)} к ${formatShortDate(forecast.cash_gap_alert.first_gap_date)}`
-              : "Все обязательства покрыты остатком"}
+              ? `Пик ${formatShortDate(forecast.cash_gap_alert.worst_gap_date)}: −${formatRub(forecast.cash_gap_alert.max_deficit_amount)} до резерва`
+              : `Все списания выше резерва (${formatRub(safety)})`}
           </div>
         </div>
       </div>
@@ -203,8 +217,11 @@ export function CalendarScreen({
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {(forecast?.series ?? []).map((pt) => {
             const bal = toNumber(pt.base_balance);
+            const inc = toNumber(pt.expected_inflows);
+            const planInc = toNumber(pt.plan_inflows);
             const out = toNumber(pt.scheduled_outflows);
             const isGap = bal < safety;
+            const gapToReserve = isGap ? safety - bal : 0;
             const isOutflowDay = out > 0;
             const isSelected = pt.date === dueDate;
             const dayObsCount = (obligationsByDate.get(pt.date) ?? []).length;
@@ -234,21 +251,29 @@ export function CalendarScreen({
                     {weekdayShortRu(pt.date)}
                   </span>
                 </div>
+                {(inc > 0 || planInc > 0) && (
+                  <div className="text-[10px] font-semibold text-emerald-700 mt-0.5 tabular-nums whitespace-nowrap">
+                    +{Math.round((inc + planInc) / 1000)}k ₽
+                  </div>
+                )}
                 {isOutflowDay ? (
-                  <div className="flex items-center justify-between gap-1 mt-1">
+                  <div className="flex items-center justify-between gap-1 mt-0.5">
                     <span className="text-[11px] font-semibold text-rose-600 tabular-nums whitespace-nowrap">
                       −{Math.round(out / 1000)}k ₽
                     </span>
                     {dayObsCount > 0 && (
-                      <span className="px-1 py-0.2 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
+                      <span className="px-1 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
                         {dayObsCount}
                       </span>
                     )}
                   </div>
                 ) : (
-                  <div className="text-[10px] text-slate-400 mt-1">
-                    {isGap ? "дефицит" : "без списаний"}
-                  </div>
+                  inc === 0 &&
+                  planInc === 0 && (
+                    <div className="text-[10px] text-slate-400 mt-1">
+                      {isGap ? "ниже резерва" : "без операций"}
+                    </div>
+                  )
                 )}
                 <div
                   className={`text-xs font-bold mt-1 tabular-nums whitespace-nowrap ${
@@ -257,32 +282,59 @@ export function CalendarScreen({
                 >
                   {Math.round(bal / 1000)}k ₽
                 </div>
+                {isGap && (
+                  <div className="text-[9px] font-medium text-red-600 tabular-nums whitespace-nowrap">
+                    −{Math.round(gapToReserve / 1000)}k до резерва
+                  </div>
+                )}
               </button>
             );
           })}
         </div>
 
-        {/* Selected Day Details Strip */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CalendarDays className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
-            <div className="min-w-0">
+        {/* Selected Day Full Accounting Formula (100% from DB) */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
               <span className="font-semibold text-slate-900">{formatFullDate(dueDate)}</span>
-              {selectedDayPoint && (
-                <span className="text-slate-500 ml-2 tabular-nums">
-                  Прогнозный остаток:{" "}
-                  <strong
-                    className={
-                      toNumber(selectedDayPoint.base_balance) < safety
-                        ? "text-red-600"
-                        : "text-slate-900"
-                    }
-                  >
-                    {formatRub(selectedDayPoint.base_balance)}
-                  </strong>
+              {selectedDayPoint && toNumber(selectedDayPoint.base_balance) < safety && (
+                <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-semibold tabular-nums">
+                  Ниже резерва ({formatRub(safety)}) на{" "}
+                  {formatRub(safety - toNumber(selectedDayPoint.base_balance))}
                 </span>
               )}
             </div>
+            {selectedDayPoint && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
+                <span className="text-slate-500">
+                  Начало: <strong className="text-slate-800">{formatRub(selectedDayPoint.opening_balance)}</strong>
+                </span>
+                <span className="text-slate-300">→</span>
+                <span className="text-emerald-700">
+                  Приход: <strong>+{formatRub(selectedDayPoint.expected_inflows)}</strong>
+                  {toNumber(selectedDayPoint.plan_inflows) > 0 && (
+                    <span className="ml-1 text-emerald-600">
+                      (AI +{formatRub(selectedDayPoint.plan_inflows)})
+                    </span>
+                  )}
+                </span>
+                <span className="text-slate-300">→</span>
+                <span className="text-rose-600">
+                  Расход: <strong>−{formatRub(selectedDayPoint.scheduled_outflows)}</strong>
+                </span>
+                <span className="text-slate-300">=</span>
+                <span
+                  className={`font-bold ${
+                    toNumber(selectedDayPoint.base_balance) < safety
+                      ? "text-red-700"
+                      : "text-slate-900"
+                  }`}
+                >
+                  Остаток: {formatRub(selectedDayPoint.base_balance)}
+                </span>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {selectedDayObs.length > 0 ? (
@@ -296,7 +348,7 @@ export function CalendarScreen({
               ))
             ) : (
               <span className="text-[11px] text-slate-500">
-                Списаний на выбранную дату нет — дата подставлена в форму справа
+                Плановых списаний на выбранную дату нет — дата подставлена в форму справа
               </span>
             )}
           </div>

@@ -692,6 +692,7 @@ export default function YooCfoWorkspacePage() {
       {activeTab === "calendar" && (
         <CalendarScreen
           key={activeTenantId}
+          analytics={analytics}
           forecast={forecast}
           obligations={obligations}
           onCreateObligation={handleCreateObligation}

@@ -37,11 +37,25 @@ export function InvoicesScreen({
 }: InvoicesScreenProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deliverTargetId, setDeliverTargetId] = useState<string | null>(null);
-  const [channel, setChannel] = useState<"telegram" | "email">("telegram");
-  const [recipient, setRecipient] = useState("@client_demo");
+  const [channel, setChannel] = useState<"telegram" | "email">("email");
+  const [recipient, setRecipient] = useState("");
   const [msgText, setMsgText] = useState(
     "Здравствуйте! Направляем ссылку на оплату ЮKassa с фискальным чеком 54-ФЗ."
   );
+
+  const openDeliverModal = (inv: InvoiceOut) => {
+    const cp = counterparties.find((c) => c.slug === inv.counterparty_slug);
+    if (cp?.email) {
+      setChannel("email");
+      setRecipient(cp.email);
+    } else if (cp?.phone) {
+      setChannel("telegram");
+      setRecipient(cp.phone);
+    } else {
+      setRecipient("");
+    }
+    setDeliverTargetId(inv.id);
+  };
 
   const handleCopy = (id: string, url: string) => {
     void navigator.clipboard.writeText(url);
@@ -185,7 +199,7 @@ export function InvoicesScreen({
                       )}
                       <button
                         type="button"
-                        onClick={() => setDeliverTargetId(inv.id)}
+                        onClick={() => openDeliverModal(inv)}
                         className="h-7 px-2.5 rounded-md btn-accent text-[11px] font-semibold inline-flex items-center gap-1"
                       >
                         <Send className="w-3 h-3" />

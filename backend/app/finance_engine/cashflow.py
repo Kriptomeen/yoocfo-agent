@@ -60,6 +60,9 @@ class CashGapAlert(BaseModel):
 
 class CashFlowPoint(BaseModel):
     date: date
+    opening_balance: MoneyDecimal = ZERO
+    expected_inflows: MoneyDecimal = ZERO
+    plan_inflows: MoneyDecimal = ZERO
     pessimistic_balance: MoneyDecimal
     base_balance: MoneyDecimal
     optimistic_balance: MoneyDecimal
@@ -288,11 +291,14 @@ def compute_cashflow_forecast(
     for step in range(1, horizon + 1):
         d_t = today + timedelta(days=step)
         w = d_t.weekday()
+        day_opening = b_base
+        expected_in_t = q_money(daily_base_hist[w] + weighted_pending[d_t])
+        plan_delta_t = q_money(plan_inflow[d_t] - replaced_pending[d_t])
         outflow_t = q_money(sum((ob.amount_value for ob in obligations_by_day[d_t]), ZERO))
 
         b_pess = q_money(b_pess + daily_pess_hist[w] - outflow_t)
-        b_base = q_money(b_base + daily_base_hist[w] + weighted_pending[d_t] - outflow_t)
-        cum_opt_delta = q_money(cum_opt_delta + plan_inflow[d_t] - replaced_pending[d_t])
+        b_base = q_money(b_base + expected_in_t - outflow_t)
+        cum_opt_delta = q_money(cum_opt_delta + plan_delta_t)
         b_opt = q_money(b_base + cum_opt_delta)
 
         if step == 1 or b_base < min_base:
@@ -307,6 +313,9 @@ def compute_cashflow_forecast(
         series.append(
             CashFlowPoint(
                 date=d_t,
+                opening_balance=day_opening,
+                expected_inflows=expected_in_t,
+                plan_inflows=plan_delta_t,
                 pessimistic_balance=b_pess,
                 base_balance=b_base,
                 optimistic_balance=b_opt,

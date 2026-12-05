@@ -21,14 +21,14 @@ export function SettingsScreen({
   onProbeGigaChat,
   busyAction,
 }: SettingsScreenProps) {
-  const [openingBalance, setOpeningBalance] = useState("265000");
-  const [safetyBuffer, setSafetyBuffer] = useState("50000");
-  const [monthlyTarget, setMonthlyTarget] = useState("1500000");
-  const [maxDiscount, setMaxDiscount] = useState("5");
-  const [maxAction, setMaxAction] = useState("500000");
-  const [taxSystem, setTaxSystem] = useState(2);
-  const [vatCode, setVatCode] = useState(1);
-  const [fallbackEmail, setFallbackEmail] = useState("");
+  const [openingBalance, setOpeningBalance] = useState(tenant?.opening_balance ?? "");
+  const [safetyBuffer, setSafetyBuffer] = useState(tenant?.safety_buffer ?? "");
+  const [monthlyTarget, setMonthlyTarget] = useState(tenant?.monthly_revenue_target ?? "");
+  const [maxDiscount, setMaxDiscount] = useState(tenant?.max_discount_pct ?? "");
+  const [maxAction, setMaxAction] = useState(tenant?.max_single_action_amount ?? "");
+  const [taxSystem, setTaxSystem] = useState(tenant?.tax_system_code ?? 2);
+  const [vatCode, setVatCode] = useState(tenant?.default_vat_code ?? 1);
+  const [fallbackEmail, setFallbackEmail] = useState(tenant?.fallback_receipt_email ?? "");
   const [newRule, setNewRule] = useState("");
   const [gigaStatus, setGigaStatus] = useState<string | null>(null);
 

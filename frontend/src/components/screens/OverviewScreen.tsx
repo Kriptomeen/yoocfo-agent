@@ -109,7 +109,15 @@ export function OverviewScreen({
             <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <div className="font-semibold text-sm text-red-900 leading-snug">
-                Риск кассового разрыва {formatShortDate(forecast.cash_gap_alert.first_gap_date)}:{" "}
+                {forecast.cash_gap_alert.worst_gap_date &&
+                forecast.cash_gap_alert.worst_gap_date !== forecast.cash_gap_alert.first_gap_date ? (
+                  <>
+                    Пробой резерва с {formatShortDate(forecast.cash_gap_alert.first_gap_date)} · пик{" "}
+                    {formatShortDate(forecast.cash_gap_alert.worst_gap_date)}:{" "}
+                  </>
+                ) : (
+                  <>Риск кассового разрыва {formatShortDate(forecast.cash_gap_alert.first_gap_date)}: </>
+                )}
                 <span className="tabular-nums whitespace-nowrap font-bold">
                   −{formatRub(forecast.cash_gap_alert.max_deficit_amount)}
                 </span>{" "}

@@ -151,6 +151,9 @@ export interface CashGapAlert {
 
 export interface CashFlowPoint {
   date: string;
+  opening_balance: string;
+  expected_inflows: string;
+  plan_inflows: string;
   pessimistic_balance: string;
   base_balance: string;
   optimistic_balance: string;
