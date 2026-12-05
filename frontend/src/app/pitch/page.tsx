@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -14,14 +14,9 @@ import {
   Layers,
   Lock,
   MonitorPlay,
-  Pause,
-  Play,
   Presentation,
-  RotateCcw,
   ShieldCheck,
   Sparkles,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import {
   ARCH_STAGES,
@@ -31,24 +26,19 @@ import {
   TOUR_CHAPTERS,
 } from "@/components/pitch/pitchData";
 
-type PitchMode = "tour" | "deck" | "live";
-
-const STEP_DURATION_MS = 12000;
+type PitchMode = "deck" | "tour" | "live";
 
 export default function PitchPage() {
-  const [mode, setMode] = useState<PitchMode>("tour");
+  const [mode, setMode] = useState<PitchMode>("deck");
   const [slideIdx, setSlideIdx] = useState(0); // 0..5 = slides 1..6, 6 = Q&A B1-B5
   const [selectedArch, setSelectedArch] = useState(2); // 0..4 (default: Расчёт + Память)
   const [activeQa, setActiveQa] = useState("B1");
 
-  // Interactive Tour ("Guided Recording") state
+  // Manual interactive screen guide state
   const [chapterIdx, setChapterIdx] = useState(0);
   const [activeHotspotId, setActiveHotspotId] = useState<number>(1);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progressPct, setProgressPct] = useState(0);
-  const [voiceOn, setVoiceOn] = useState(false);
 
-  // Interactive "/" slash-invoice mini-simulator inside Tour Chapter 5
+  // Interactive "/" slash-invoice mini-simulator inside Screen 5
   const [simClient, setSimClient] = useState<"petr" | "anna">("petr");
   const [simApproved, setSimApproved] = useState(false);
 
@@ -82,60 +72,7 @@ export default function PitchPage() {
     currentChapter.hotspots.find((h) => h.id === activeHotspotId) ??
     currentChapter.hotspots[0];
 
-  // Stop speech when leaving or toggling voice off
-  const stopSpeech = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-  }, []);
-
-  // Optional Russian Web Speech narration for current tour chapter
-  useEffect(() => {
-    if (mode !== "tour" || !voiceOn || !isPlaying) {
-      stopSpeech();
-      return;
-    }
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(currentChapter.narration);
-    utter.lang = "ru-RU";
-    utter.rate = 1.05;
-    window.speechSynthesis.speak(utter);
-    return () => {
-      window.speechSynthesis.cancel();
-    };
-  }, [mode, voiceOn, isPlaying, chapterIdx, currentChapter.narration, stopSpeech]);
-
-  // Smooth auto-play timer for Interactive Guided Tour
-  useEffect(() => {
-    if (mode !== "tour" || !isPlaying) return;
-    const tickMs = 100;
-    const stepInc = (tickMs / STEP_DURATION_MS) * 100;
-    const timer = window.setInterval(() => {
-      setProgressPct((prev) => {
-        const next = prev + stepInc;
-        // Cycle highlighted hotspot smoothly across thirds of the chapter
-        if (next >= 33 && next < 66) {
-          setActiveHotspotId(2);
-        } else if (next >= 66) {
-          setActiveHotspotId(3);
-        }
-        if (next >= 100) {
-          if (chapterIdx < TOUR_CHAPTERS.length - 1) {
-            setChapterIdx((c) => c + 1);
-            setActiveHotspotId(1);
-            return 0;
-          }
-          setIsPlaying(false);
-          return 100;
-        }
-        return next;
-      });
-    }, tickMs);
-    return () => window.clearInterval(timer);
-  }, [mode, isPlaying, chapterIdx]);
-
-  // Keyboard navigation for slides & tour
+  // Keyboard navigation for slides & screens
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -146,16 +83,10 @@ export default function PitchPage() {
         if (e.key === "ArrowRight") {
           setChapterIdx((c) => Math.min(TOUR_CHAPTERS.length - 1, c + 1));
           setActiveHotspotId(1);
-          setProgressPct(0);
         }
         if (e.key === "ArrowLeft") {
           setChapterIdx((c) => Math.max(0, c - 1));
           setActiveHotspotId(1);
-          setProgressPct(0);
-        }
-        if (e.key === " ") {
-          e.preventDefault();
-          setIsPlaying((p) => !p);
         }
       }
     };
@@ -166,24 +97,6 @@ export default function PitchPage() {
   const selectChapter = (idx: number) => {
     setChapterIdx(idx);
     setActiveHotspotId(1);
-    setProgressPct(0);
-  };
-
-  const togglePlay = () => {
-    if (!isPlaying && chapterIdx === TOUR_CHAPTERS.length - 1 && progressPct >= 99) {
-      setChapterIdx(0);
-      setActiveHotspotId(1);
-      setProgressPct(0);
-    }
-    setIsPlaying((p) => !p);
-  };
-
-  const startAutoTourFromDeck = () => {
-    setMode("tour");
-    setChapterIdx(0);
-    setActiveHotspotId(1);
-    setProgressPct(0);
-    setIsPlaying(true);
   };
 
   return (
@@ -226,23 +139,7 @@ export default function PitchPage() {
           >
             <button
               type="button"
-              onClick={() => setMode("tour")}
-              className={`px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
-                mode === "tour"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-300 hover:text-white"
-              }`}
-            >
-              <MonitorPlay className="w-3.5 h-3.5" />
-              <span>Интерактивный тур</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                stopSpeech();
-                setMode("deck");
-              }}
+              onClick={() => setMode("deck")}
               className={`px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                 mode === "deck"
                   ? "bg-blue-600 text-white shadow-sm"
@@ -254,11 +151,19 @@ export default function PitchPage() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                stopSpeech();
-                setMode("live");
-              }}
+              onClick={() => setMode("tour")}
+              className={`px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+                mode === "tour"
+                  ? "bg-blue-600 text-white shadow-sm"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <MonitorPlay className="w-3.5 h-3.5" />
+              <span>Разбор экранов</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("live")}
               className={`px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
                 mode === "live"
                   ? "bg-blue-600 text-white shadow-sm"
@@ -295,83 +200,50 @@ export default function PitchPage() {
       </header>
 
       {/* =================================================================== */}
-      {/* MODE 1: INTERACTIVE GUIDED WALKTHROUGH ("ЗАПИСЬ ТУРА ПО ШАГАМ")      */}
+      {/* MODE 2: MANUAL INTERACTIVE SCREEN EXPLORER (5 SCREENS + HOTSPOTS)    */}
       {/* =================================================================== */}
       {mode === "tour" && (
         <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
-          {/* Player Controls + 5 Chapter Timeline */}
-          <div className="card-surface p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={togglePlay}
-                className="h-9 px-3.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {isPlaying ? "Пауза" : "Авто-тур (3 мин)"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextVoice = !voiceOn;
-                  setVoiceOn(nextVoice);
-                  if (nextVoice && !isPlaying) setIsPlaying(true);
-                  if (!nextVoice) stopSpeech();
-                }}
-                className={`h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
-                  voiceOn
-                    ? "bg-blue-50 border-blue-200 text-blue-800"
-                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                }`}
-                title="Включить голосовое объяснение шагов в браузере (ru-RU)"
-              >
-                {voiceOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{voiceOn ? "Озвучка вкл" : "Озвучка"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPlaying(false);
-                  stopSpeech();
-                  selectChapter(0);
-                }}
-                aria-label="Сначала"
-                title="Сбросить тур в начало"
-                className="h-9 w-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 inline-flex items-center justify-center"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* 5 Interactive Chapter Pills */}
+          {/* 5 Interactive Screen Tabs + Keyboard Hint */}
+          <div className="card-surface p-3 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {TOUR_CHAPTERS.map((ch, idx) => {
                 const active = idx === chapterIdx;
-                const done = idx < chapterIdx;
                 return (
                   <button
                     key={ch.id}
                     type="button"
                     onClick={() => selectChapter(idx)}
-                    className={`relative overflow-hidden px-3 py-1.5 rounded-lg border text-xs font-semibold transition inline-flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition inline-flex items-center gap-1.5 ${
                       active
                         ? "bg-slate-900 border-slate-900 text-white shadow-xs"
-                        : done
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
-                          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                        : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
                     }`}
                   >
                     <span className="tabular-nums opacity-75">{ch.stepNum}.</span>
                     <span>{ch.screenName}</span>
-                    {active && isPlaying && (
-                      <span
-                        className="absolute bottom-0 left-0 h-0.5 bg-blue-400 transition-all duration-100"
-                        style={{ width: `${progressPct}%` }}
-                      />
-                    )}
                   </button>
                 );
               })}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+              <span className="hidden sm:inline">Клавиши ← →</span>
+              <button
+                type="button"
+                disabled={chapterIdx === 0}
+                onClick={() => selectChapter(chapterIdx - 1)}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-35 inline-flex items-center gap-1 font-medium text-slate-700"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Назад
+              </button>
+              <button
+                type="button"
+                disabled={chapterIdx === TOUR_CHAPTERS.length - 1}
+                onClick={() => selectChapter(chapterIdx + 1)}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-35 inline-flex items-center gap-1 font-medium text-slate-700"
+              >
+                Далее <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 
@@ -636,11 +508,7 @@ export default function PitchPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setIsPlaying(false);
-                      stopSpeech();
-                      setMode("live");
-                    }}
+                    onClick={() => setMode("live")}
                     className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                   >
                     Открыть Live →
@@ -737,18 +605,29 @@ export default function PitchPage() {
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={startAutoTourFromDeck}
+                      onClick={() => setSlideIdx(1)}
                       className="h-10 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-lg transition"
                     >
-                      <Play className="w-4 h-4" />
-                      Запустить интерактивный тур (3 мин)
+                      Листать слайды <ArrowRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setSlideIdx(1)}
+                      onClick={() => {
+                        setMode("tour");
+                        selectChapter(0);
+                      }}
                       className="h-10 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-semibold inline-flex items-center gap-2 transition"
                     >
-                      Листать слайды <ArrowRight className="w-4 h-4" />
+                      <MonitorPlay className="w-4 h-4" />
+                      Разбор экранов
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode("live")}
+                      className="h-10 px-4 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-sm font-semibold inline-flex items-center gap-2 transition"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      Живой сайт (Live)
                     </button>
                   </div>
                 </div>
@@ -983,11 +862,14 @@ export default function PitchPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={startAutoTourFromDeck}
+                    onClick={() => {
+                      setMode("tour");
+                      selectChapter(0);
+                    }}
                     className="h-9 px-3.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1.5"
                   >
-                    <Play className="w-3.5 h-3.5" />
-                    Открыть интерактивный тур
+                    <MonitorPlay className="w-3.5 h-3.5" />
+                    Разбор экранов по точкам
                   </button>
                 </div>
 
