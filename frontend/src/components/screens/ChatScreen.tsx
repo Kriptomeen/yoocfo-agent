@@ -182,7 +182,8 @@ export function ChatScreen({
 
   const matchedCounterparties = useMemo(() => {
     if (!slashMatch) return [];
-    const q = slashMatch.query.trim().toLowerCase();
+    const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
+    const q = norm(slashMatch.query.trim());
     if (!q) {
       // Top 3 most recently saved counterparties
       return counterparties.slice(0, 3);
@@ -190,10 +191,10 @@ export function ChatScreen({
     return counterparties
       .filter(
         (cp) =>
-          cp.name.toLowerCase().includes(q) ||
-          cp.slug.toLowerCase().includes(q) ||
-          (cp.email ?? "").toLowerCase().includes(q) ||
-          (cp.inn ?? "").toLowerCase().includes(q)
+          norm(cp.name).includes(q) ||
+          norm(cp.slug).includes(q) ||
+          norm(cp.email ?? "").includes(q) ||
+          norm(cp.inn ?? "").includes(q)
       )
       .slice(0, 5);
   }, [slashMatch, counterparties]);

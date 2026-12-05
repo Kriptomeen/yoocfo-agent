@@ -184,7 +184,7 @@ def _resolve_counterparty(
     )
     if direct is not None:
         return direct
-    ref_low = ref.lower()
+    ref_low = ref.lower().replace("ё", "е")
     rows = list(
         db.scalars(
             select(Counterparty)
@@ -193,10 +193,14 @@ def _resolve_counterparty(
         ).all()
     )
     for row in rows:
-        if row.slug.lower() == ref_low or row.name.lower() == ref_low:
+        slug_norm = row.slug.lower().replace("ё", "е")
+        name_norm = row.name.lower().replace("ё", "е")
+        if slug_norm == ref_low or name_norm == ref_low:
             return row
     for row in rows:
-        if ref_low in row.name.lower() or ref_low in row.slug.lower():
+        slug_norm = row.slug.lower().replace("ё", "е")
+        name_norm = row.name.lower().replace("ё", "е")
+        if ref_low in name_norm or ref_low in slug_norm:
             return row
     return None
 
