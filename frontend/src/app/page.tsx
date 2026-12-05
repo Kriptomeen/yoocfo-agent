@@ -75,15 +75,7 @@ export default function YooCfoWorkspacePage() {
   }, []);
 
   useEffect(() => {
-    useEffect(() => {
-    const timer = window.setInterval(() => setClockMs(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const activeInvoicesCount = invoices.filter((i) => !isInvoiceArchived(i, clockMs)).length;
-  const archivedInvoicesCount = invoices.length - activeInvoicesCount;
-
-  return () => {
+    return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
