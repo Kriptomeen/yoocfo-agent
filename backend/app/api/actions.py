@@ -293,14 +293,19 @@ async def recover_canceled_payment_sbp(
         )
 
     cp = payment.counterparty_slug or f"client_{payment.id[:8]}"
-    desc = f"Альтернативная оплата СБП ({reason}): {(payment.description or '')[:70]}".strip()[:128]
+    reason_ru = (
+        "оплата картой не завершилась"
+        if reason == "mcp_uncompleted_payment"
+        else reason.replace("_", " ")
+    )
+    desc = f"Повторная оплата по СБП: {(payment.description or 'заказ')[:95]}".strip()[:128]
     plan = ActionPlan(
         id=str(uuid4()),
         tenant_id=tenant.id,
         plan_kind="payment_recovery_sbp",
         status="pending_approval",
         expected_recovery_amount=payment.amount_value,
-        llm_summary=f"Дожим технического отказа ({reason}) по платежу {payment.id[:12]} через СБП.",
+        llm_summary=f"Дожим неоплаченного заказа ({reason_ru}) через альтернативную ссылку СБП.",
     )
     db.add(plan)
     db.flush()
@@ -319,9 +324,9 @@ async def recover_canceled_payment_sbp(
         description=desc,
         message_draft=(
             f"Здравствуйте! Ваша оплата на {payment.amount_value:.2f} {tenant.currency} "
-            f"не прошла по карте ({reason}). Направляем удобную ссылку СБП с чеком 54-ФЗ."
+            f"не завершилась ({reason_ru}). Направляем удобную ссылку СБП с чеком 54-ФЗ."
         ),
-        memory_badge_reason=f"Payment Recovery: спасение GMV после {reason}",
+        memory_badge_reason=f"Дожим через СБП: {reason_ru} — отправим ссылку без 3-D Secure",
         dedup_key=f"{tenant.id}:{cp}:{payment.id}"[:128],
         idempotence_key=str(uuid4()),
     )

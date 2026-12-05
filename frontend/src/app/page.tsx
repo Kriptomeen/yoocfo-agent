@@ -650,6 +650,7 @@ export default function YooCfoWorkspacePage() {
           forecast={forecast}
           obligations={obligations}
           transactions={transactions}
+          counterparties={counterparties}
           activePlan={activePlan}
           maxDiscountPct={Number(activeTenant?.max_discount_pct ?? 5)}
           onEditActionItem={(planId, itemId, payload) =>
@@ -705,6 +706,7 @@ export default function YooCfoWorkspacePage() {
         <InvoicesScreen
           key={activeTenantId}
           invoices={invoices}
+          counterparties={counterparties}
           activePlan={activePlan}
           sendReceipts={activeTenant?.send_receipts ?? true}
           onVerifyPayments={handleVerifyAllPendingPlans}
@@ -731,6 +733,7 @@ export default function YooCfoWorkspacePage() {
           tenant={activeTenant}
           forecast={forecast}
           rules={rules}
+          counterparties={counterparties}
           memoryBackend={memoryBackend}
           onSendChat={handleSendChat}
           onApproveDraft={handleApprovePlan}

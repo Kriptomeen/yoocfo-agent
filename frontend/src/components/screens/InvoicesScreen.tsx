@@ -2,11 +2,18 @@
 
 import React, { useState } from "react";
 import { ArrowRight, Check, Copy, ExternalLink, FileText, RefreshCw, Send } from "lucide-react";
-import { formatDateTime, formatPaymentStatus, formatRub } from "@/lib/format";
-import type { ActionPlanOut, InvoiceOut, NavTab } from "@/lib/types";
+import {
+  formatCounterpartyDisplay,
+  formatDateTime,
+  formatPaymentStatus,
+  formatRub,
+  humanizeAgentText,
+} from "@/lib/format";
+import type { ActionPlanOut, CounterpartyOut, InvoiceOut, NavTab } from "@/lib/types";
 
 interface InvoicesScreenProps {
   invoices: InvoiceOut[];
+  counterparties: CounterpartyOut[];
   activePlan: ActionPlanOut | null;
   sendReceipts: boolean;
   onVerifyPayments: () => Promise<void>;
@@ -20,6 +27,7 @@ interface InvoicesScreenProps {
 
 export function InvoicesScreen({
   invoices,
+  counterparties,
   activePlan,
   sendReceipts,
   onVerifyPayments,
@@ -125,10 +133,10 @@ export function InvoicesScreen({
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="py-3 pr-3 max-w-[300px]">
                       <div className="font-semibold text-slate-900 truncate">
-                        {inv.counterparty_slug ?? "Клиент ЮKassa"}
+                        {formatCounterpartyDisplay(inv.counterparty_slug, counterparties)}
                       </div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        {inv.description ?? inv.id} · {formatDateTime(inv.created_at)}
+                        {humanizeAgentText(inv.description ?? inv.id)} · {formatDateTime(inv.created_at)}
                       </div>
                     </td>
                     <td className="py-3 px-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">

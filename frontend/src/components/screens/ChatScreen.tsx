@@ -4,17 +4,27 @@ import React, { useState } from "react";
 import { Bot, CheckCircle2, Send, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import {
   formatActionKind,
+  formatCounterpartyDisplay,
   formatPct,
   formatRub,
   formatShortDate,
+  humanizeAgentText,
   humanizeFinancialText,
 } from "@/lib/format";
-import type { ChatHitlDraft, ChatResponse, ForecastOut, MemoryRuleHit, TenantOut } from "@/lib/types";
+import type {
+  ChatHitlDraft,
+  ChatResponse,
+  CounterpartyOut,
+  ForecastOut,
+  MemoryRuleHit,
+  TenantOut,
+} from "@/lib/types";
 
 interface ChatScreenProps {
   tenant: TenantOut | null;
   forecast: ForecastOut | null;
   rules: MemoryRuleHit[];
+  counterparties: CounterpartyOut[];
   memoryBackend: string;
   onSendChat: (message: string) => Promise<ChatResponse | null>;
   onApproveDraft: (planId: string) => Promise<boolean>;
@@ -57,6 +67,7 @@ export function ChatScreen({
   tenant,
   forecast,
   rules,
+  counterparties,
   memoryBackend,
   onSendChat,
   onApproveDraft,
@@ -244,13 +255,13 @@ export function ChatScreen({
                     <div className="text-xs text-slate-600">
                       Контрагент:{" "}
                       <span className="font-semibold text-slate-900">
-                        {turn.response.hitl_draft.counterparty}
+                        {formatCounterpartyDisplay(turn.response.hitl_draft.counterparty, counterparties)}
                       </span>{" "}
                       · Скидка: {formatPct(turn.response.hitl_draft.discount_pct)}
                     </div>
                     {turn.response.hitl_draft.memory_badge && (
                       <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-100">
-                        {turn.response.hitl_draft.memory_badge}
+                        {humanizeAgentText(turn.response.hitl_draft.memory_badge)}
                       </div>
                     )}
                     <div

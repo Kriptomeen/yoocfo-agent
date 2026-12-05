@@ -31,6 +31,20 @@ HUNDRED = Decimal("100")
 MAX_PLAN_ITEMS = 8
 
 
+_CANCEL_REASON_RU: dict[str, str] = {
+    "3d_secure_failed": "сбой 3-D Secure",
+    "card_expired": "истёк срок карты",
+    "issuer_unavailable": "банк временно недоступен",
+    "call_issuer": "отклонено банком-эмитентом",
+    "general_decline": "отказ банка по карте",
+    "mcp_uncompleted_payment": "оплата картой не завершилась",
+}
+
+
+def _human_cancel_reason(code: str) -> str:
+    return _CANCEL_REASON_RU.get(code.strip().lower(), "технический сбой карты")
+
+
 def _compute_discounted_cart(
     *,
     description: str,
@@ -182,9 +196,8 @@ async def generate_recovery_action_plan(
         dkey = f"{tenant.id}:{cp}:{p.id}"[:128]
         if dkey in active_dedup_keys:
             continue
-        reason_label = (
-            "отказа/таймаута карты" if reason == "mcp_uncompleted_payment" else reason
-        )
+        reason_label = _human_cancel_reason(reason)
+        base_desc = (p.description or f"заказ #{p.id[:8]}").strip()
         candidates.append(
             {
                 "candidate_source": "canceled_payment",
@@ -192,9 +205,7 @@ async def generate_recovery_action_plan(
                 "source_object_id": p.id,
                 "counterparty_slug": cp,
                 "original_amount": p.amount_value,
-                "description": (
-                    f"Оплата по СБП (повтор после {reason_label}): {(p.description or '')[:70]}"
-                ).strip()[:128],
+                "description": f"Повторная оплата по СБП: {base_desc}"[:128],
                 "base_prob": Decimal("0.80"),
                 "suggested_discount": Decimal("0.00"),
                 "expires_hours": 48,
@@ -225,19 +236,19 @@ async def generate_recovery_action_plan(
             baseline_disc = min(Decimal("2.00"), max_disc)
             saved = q_money(orig * (baseline_disc / HUNDRED))
             badge = (
-                f"Память CFO ({memory_provider.backend_name}): 0% скидки — "
-                f"{ban_rule[:85]} (сохранено ~{saved:.0f} ₽ маржи)"
+                f"Правило директора: скидка 0% — {ban_rule[:90]} "
+                f"(сохранено ~{saved:.0f} ₽ маржи)"
             )
         elif cand["candidate_source"] == "canceled_payment":
             disc = ZERO
-            reason = str(cand.get("cancel_reason", "3d_secure_failed"))
+            reason_ru = str(cand.get("cancel_reason", "сбой 3-D Secure"))
             badge = (
-                f"Payment Recovery (СБП): отказ карты ({reason}) "
-                "→ альтернативная ссылка без 3-D Secure"
+                f"Дожим через СБП: {reason_ru} — "
+                "отправим удобную ссылку без 3-D Secure"
             )
         else:
             disc = min(Decimal("2.00"), max_disc)
-            badge = f"Точечный стимул {disc:.0f}% (в лимите PolicyGuard ≤ {max_disc:.0f}%)"
+            badge = f"Точечная скидка {disc:.0f}% (в лимите политики ≤ {max_disc:.0f}%)"
 
         final_amt, cart = _compute_discounted_cart(
             description=desc,

@@ -21,18 +21,21 @@ import {
 } from "recharts";
 import {
   formatActionKind,
+  formatCounterpartyDisplay,
   formatExecutionStatus,
   formatPaymentStatus,
   formatPct,
   formatPlanStatus,
   formatRub,
   formatShortDate,
+  humanizeAgentText,
   humanizeFinancialText,
   toNumber,
 } from "@/lib/format";
 import type {
   ActionPlanOut,
   AnalyticsSummary,
+  CounterpartyOut,
   ForecastOut,
   NavTab,
   ObligationOut,
@@ -44,6 +47,7 @@ interface OverviewScreenProps {
   forecast: ForecastOut | null;
   obligations: ObligationOut[];
   transactions: TransactionRow[];
+  counterparties: CounterpartyOut[];
   activePlan: ActionPlanOut | null;
   maxDiscountPct: number;
   onEditActionItem: (
@@ -63,6 +67,7 @@ export function OverviewScreen({
   forecast,
   obligations,
   transactions,
+  counterparties,
   activePlan,
   maxDiscountPct,
   onEditActionItem,
@@ -326,7 +331,7 @@ export function OverviewScreen({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-sm text-slate-900 truncate">
-                            {item.counterparty_slug}
+                            {formatCounterpartyDisplay(item.counterparty_slug, counterparties)}
                           </span>
                           <span className="badge-accent px-1.5 py-0.5 rounded text-[10px] font-semibold">
                             {formatActionKind(item.action_kind)}
@@ -345,7 +350,9 @@ export function OverviewScreen({
                             {formatExecutionStatus(item.execution_status)}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">{item.description}</p>
+                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                          {humanizeAgentText(item.description)}
+                        </p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -380,7 +387,7 @@ export function OverviewScreen({
 
                   {item.memory_badge_reason && (
                     <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-800">
-                      {item.memory_badge_reason}
+                      {humanizeAgentText(item.memory_badge_reason)}
                     </div>
                   )}
 

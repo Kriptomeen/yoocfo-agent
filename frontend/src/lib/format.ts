@@ -224,6 +224,46 @@ export function humanizeFinancialText(text: string): string {
   return out;
 }
 
+/**
+ * Replace any leftover internal codes (e.g. mcp_uncompleted_payment, 3d_secure_failed,
+ * Payment Recovery) in agent cards with clean Russian business language.
+ */
+export function humanizeAgentText(text: string): string {
+  let out = humanizeFinancialText(text);
+  const replacements: Array<[RegExp, string]> = [
+    [/Payment Recovery \(СБП\):?/gi, "Дожим через СБП:"],
+    [/\(повтор после mcp_uncompleted_payment\)/gi, "(повтор после сбоя оплаты)"],
+    [/\(mcp_uncompleted_payment\)/gi, "(оплата картой не завершилась)"],
+    [/mcp_uncompleted_payment/gi, "оплата картой не завершилась"],
+    [/3d_secure_failed/gi, "сбой 3-D Secure"],
+    [/card_expired/gi, "истёк срок карты"],
+    [/issuer_unavailable/gi, "банк временно недоступен"],
+    [/call_issuer/gi, "отклонено банком"],
+    [/general_decline/gi, "отказ банка"],
+    [/\s*\((?:sqlite|dagger)\)/gi, ""],
+  ];
+  for (const [pattern, target] of replacements) {
+    out = out.replace(pattern, target);
+  }
+  return out;
+}
+
+export function formatCounterpartyDisplay(
+  slug: string | null | undefined,
+  counterparties: Array<{ slug: string; name: string }>
+): string {
+  if (!slug) return "Клиент ЮKassa";
+  const found = counterparties.find((c) => c.slug === slug);
+  if (found) return found.name;
+  const presets: Record<string, string> = {
+    vip_client: "VIP-клиент",
+    client_invoice: "Клиент по счёту",
+    client: "Клиент ЮKassa",
+  };
+  if (presets[slug]) return presets[slug];
+  return slug.replace(/_/g, " ");
+}
+
 export function exportTransactionsCsv(
   rows: Array<{
     id: string;
