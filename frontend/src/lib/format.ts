@@ -199,6 +199,8 @@ export function formatCancelReason(reason: string | null | undefined): string {
       return "Отклонено банком";
     case "general_decline":
       return "Отказ банка";
+    case "mcp_uncompleted_payment":
+      return "Незавершённая оплата (отказ / таймаут)";
     default:
       return reason;
   }

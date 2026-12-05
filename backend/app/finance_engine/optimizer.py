@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.finance_engine.analytics import RECOVERABLE_CANCEL_REASONS
+from app.finance_engine.analytics import is_recoverable_cancel_reason
 from app.finance_engine.cashflow import compute_cashflow_forecast
 from app.memory.protocol import (
     DOMAIN_CFO_CONSTITUTION,
@@ -166,8 +166,8 @@ async def generate_recovery_action_plan(
     for p in payments:
         if p.status != "canceled":
             continue
-        reason = (p.cancellation_reason or "").lower()
-        if reason not in RECOVERABLE_CANCEL_REASONS:
+        is_rec, reason = is_recoverable_cancel_reason(p.cancellation_reason)
+        if not is_rec:
             continue
         p_ts = p.created_at if p.created_at.tzinfo is not None else p.created_at.replace(tzinfo=UTC)
         if p_ts.astimezone(tz).date() < cutoff:

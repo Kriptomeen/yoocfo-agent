@@ -21,7 +21,7 @@ from app.api.deps import (
     get_tenant_or_404,
     get_verified_operator,
 )
-from app.finance_engine.analytics import RECOVERABLE_CANCEL_REASONS
+from app.finance_engine.analytics import is_recoverable_cancel_reason
 from app.finance_engine.optimizer import _compute_discounted_cart, generate_recovery_action_plan
 from app.models.db import (
     ActionItem,
@@ -284,8 +284,8 @@ async def recover_canceled_payment_sbp(
     if payment is None or payment.status != "canceled":
         raise HTTPException(status_code=404, detail="Canceled source payment not found")
 
-    reason = (payment.cancellation_reason or "").lower()
-    if reason not in RECOVERABLE_CANCEL_REASONS:
+    is_rec, reason = is_recoverable_cancel_reason(payment.cancellation_reason)
+    if not is_rec:
         raise PolicyViolationError(
             "POLICY_UNRECOVERABLE_CANCEL_REASON",
             f"Причина отмены '{reason or 'unknown'}' не подходит для авто-дожима на СБП.",

@@ -30,6 +30,20 @@ RECOVERABLE_CANCEL_REASONS: frozenset[str] = frozenset(
 )
 
 
+def is_recoverable_cancel_reason(raw_reason: str | None) -> tuple[bool, str]:
+    """Check whether a canceled payment is eligible for SBP recovery.
+
+    YooKassa MCP (/hackathon) omits `cancellation_details` on `get_payments`/`get_payment`,
+    so an empty reason represents an uncompleted/abandoned checkout eligible for soft SBP
+    follow-up unless already paid later. Explicit non-recoverable reasons like
+    `insufficient_funds` or `fraud_suspected` remain strictly blocked.
+    """
+    reason = (raw_reason or "").strip().lower()
+    if not reason:
+        return True, "mcp_uncompleted_payment"
+    return (reason in RECOVERABLE_CANCEL_REASONS), reason
+
+
 class CategoryBreakdown(BaseModel):
     category_id: int | None
     code: str
@@ -175,8 +189,8 @@ def compute_analytics_summary(
             pending_pipe = q_money(pending_pipe + p.amount_value)
         elif p.status == "canceled":
             n_canceled += 1
-            reason = (p.cancellation_reason or "").lower()
-            if reason in RECOVERABLE_CANCEL_REASONS:
+            is_rec, display_reason = is_recoverable_cancel_reason(p.cancellation_reason)
+            if is_rec:
                 later_paid = (
                     p.normalized_desc_hash is not None
                     and p.normalized_desc_hash in latest_succeeded_by_hash
@@ -188,7 +202,7 @@ def compute_analytics_summary(
                         RecoverableDecline(
                             payment_id=p.id,
                             amount_value=p.amount_value,
-                            cancellation_reason=reason,
+                            cancellation_reason=display_reason,
                             description=p.description,
                             counterparty_slug=p.counterparty_slug,
                             created_at=p.created_at,
