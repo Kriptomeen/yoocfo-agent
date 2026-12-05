@@ -211,11 +211,11 @@ export default function PitchPage() {
               </div>
             </Link>
 
-            <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">
+            <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold whitespace-nowrap shrink-0">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               {liveStatus?.ok
-                ? `LIVE PROD · #1550007 · ${liveStatus.memoryBackend}`
-                : "LIVE PROD · yoocfo.dagger.su"}
+                ? `LIVE · #1550007 · ${liveStatus.memoryBackend}`
+                : "LIVE · yoocfo.dagger.su"}
             </span>
           </div>
 
