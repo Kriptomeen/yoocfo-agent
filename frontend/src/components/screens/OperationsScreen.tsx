@@ -1,7 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { RotateCcw, Search, ShieldCheck, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from "lucide-react";
 import {
   formatCancelReason,
   formatDateTime,
@@ -31,6 +39,17 @@ interface OperationsScreenProps {
   busyAction: boolean;
 }
 
+const CAT_DOT_COLORS = [
+  "bg-blue-500",
+  "bg-emerald-500",
+  "bg-indigo-500",
+  "bg-amber-500",
+  "bg-violet-500",
+  "bg-slate-400",
+];
+
+type OpenPopover = { txId: string; kind: "cp" | "dds" } | null;
+
 export function OperationsScreen({
   transactions,
   categories,
@@ -43,12 +62,56 @@ export function OperationsScreen({
 }: OperationsScreenProps) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [openPop, setOpenPop] = useState<OpenPopover>(null);
   const [refundOpen, setRefundOpen] = useState(false);
+
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openPop) return;
+    const onDown = (e: MouseEvent) => {
+      if (tableWrapRef.current && !tableWrapRef.current.contains(e.target as Node)) {
+        setOpenPop(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenPop(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openPop]);
 
   const succeededPayments = useMemo(
     () => transactions.filter((t) => t.status === "succeeded"),
     [transactions]
   );
+
+  const summary = useMemo(() => {
+    let paidSum = 0;
+    let paidCount = 0;
+    let pendingSum = 0;
+    let pendingCount = 0;
+    let canceledSum = 0;
+    let canceledCount = 0;
+    for (const tx of transactions) {
+      const amt = toNumber(tx.amount_value);
+      if (tx.status === "succeeded") {
+        paidSum += amt;
+        paidCount += 1;
+      } else if (tx.status === "canceled") {
+        canceledSum += amt;
+        canceledCount += 1;
+      } else {
+        pendingSum += amt;
+        pendingCount += 1;
+      }
+    }
+    return { paidSum, paidCount, pendingSum, pendingCount, canceledSum, canceledCount };
+  }, [transactions]);
 
   const [selectedPayId, setSelectedPayId] = useState<string>("");
   const [refundAmount, setRefundAmount] = useState<string>("1000");
@@ -65,20 +128,29 @@ export function OperationsScreen({
     return map;
   }, [counterparties]);
 
+  const catColorById = useMemo(() => {
+    const map = new Map<number, string>();
+    categories.forEach((c, idx) => {
+      map.set(c.id, CAT_DOT_COLORS[idx % CAT_DOT_COLORS.length]);
+    });
+    return map;
+  }, [categories]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLowerCase().replace(/ё/g, "е");
     return transactions.filter((tx) => {
       if (statusFilter !== "all" && tx.status !== statusFilter) return false;
       if (!q) return true;
       const cpName = tx.counterparty_slug
         ? (cpBySlug.get(tx.counterparty_slug)?.name ?? tx.counterparty_slug)
         : "";
+      const norm = (s: string) => s.toLowerCase().replace(/ё/g, "е");
       return (
-        (tx.description ?? "").toLowerCase().includes(q) ||
-        tx.id.toLowerCase().includes(q) ||
+        norm(tx.description ?? "").includes(q) ||
+        norm(tx.id).includes(q) ||
         tx.amount_value.includes(q) ||
-        tx.dds_category_name.toLowerCase().includes(q) ||
-        cpName.toLowerCase().includes(q)
+        norm(tx.dds_category_name).includes(q) ||
+        norm(cpName).includes(q)
       );
     });
   }, [transactions, search, statusFilter, cpBySlug]);
@@ -88,11 +160,15 @@ export function OperationsScreen({
   const availNum = Math.max(0, paidNum - refundedNum);
 
   const openRefundModalFor = (paymentId?: string) => {
+    setOpenPop(null);
     if (paymentId) {
       setSelectedPayId(paymentId);
       const target = succeededPayments.find((p) => p.id === paymentId);
       if (target) {
-        const avail = Math.max(0, toNumber(target.amount_value) - toNumber(target.refunded_amount));
+        const avail = Math.max(
+          0,
+          toNumber(target.amount_value) - toNumber(target.refunded_amount)
+        );
         setRefundAmount(String(Math.min(1000, Math.round(avail)) || Math.round(avail)));
       }
     }
@@ -120,9 +196,76 @@ export function OperationsScreen({
 
   return (
     <div className="space-y-4">
-      {/* Full-Width Ledger Table (Stripe/Mercury density — zero cramped columns) */}
-      <div className="card-surface p-5 min-w-0 flex flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      {/* Compact Financial Ledger Strip (click any metric to filter) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === "succeeded" ? "all" : "succeeded")}
+          className={`card-surface card-surface-hover px-4 py-3 text-left flex items-center justify-between gap-3 transition ${
+            statusFilter === "succeeded" ? "ring-2 ring-emerald-500/60 border-emerald-300" : ""
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-600 inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              Оплаченные ({summary.paidCount})
+            </div>
+            <div className="mt-0.5 text-base font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+              +{formatRub(summary.paidSum, true)}
+            </div>
+          </div>
+          <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
+            54-ФЗ
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === "pending" ? "all" : "pending")}
+          className={`card-surface card-surface-hover px-4 py-3 text-left flex items-center justify-between gap-3 transition ${
+            statusFilter === "pending" ? "ring-2 ring-amber-500/60 border-amber-300" : ""
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-600 inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              Ожидают оплаты ({summary.pendingCount})
+            </div>
+            <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
+              {formatRub(summary.pendingSum, true)}
+            </div>
+          </div>
+          <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800">
+            В работе
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter(statusFilter === "canceled" ? "all" : "canceled")}
+          className={`card-surface card-surface-hover px-4 py-3 text-left flex items-center justify-between gap-3 transition ${
+            statusFilter === "canceled" ? "ring-2 ring-rose-500/60 border-rose-300" : ""
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-600 inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              Отмены и отказы ({summary.canceledCount})
+            </div>
+            <div className="mt-0.5 text-base font-bold text-rose-700 tabular-nums whitespace-nowrap">
+              {formatRub(summary.canceledSum, true)}
+            </div>
+          </div>
+          <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-rose-50 text-rose-700">
+            СБП дожим
+          </span>
+        </button>
+      </div>
+
+      {/* Main Stripe/Mercury Style Ledger Card */}
+      <div ref={tableWrapRef} className="card-surface overflow-visible flex flex-col">
+        {/* Toolbar */}
+        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search
               aria-hidden="true"
@@ -134,14 +277,14 @@ export function OperationsScreen({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Поиск по описанию, контрагенту, сумме или ID..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-xs text-slate-900 placeholder:text-slate-500 ui-input"
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white text-xs text-slate-900 placeholder:text-slate-500 ui-input"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-xs">
               {[
-                { id: "all", label: "Все" },
+                { id: "all", label: `Все (${transactions.length})` },
                 { id: "succeeded", label: "Оплачены" },
                 { id: "canceled", label: "Отмены" },
                 { id: "pending", label: "Ожидают" },
@@ -150,7 +293,7 @@ export function OperationsScreen({
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-1 rounded-md font-medium transition ${
+                  className={`px-2.5 py-1 rounded-md font-medium transition whitespace-nowrap ${
                     statusFilter === tab.id
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
@@ -173,89 +316,238 @@ export function OperationsScreen({
           </div>
         </div>
 
+        {/* Clean High-Density Table (zero ugly native <select> boxes inside rows) */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-600 font-semibold">
-                <th className="py-2.5 pr-4">Операция и дата</th>
+              <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+                <th className="py-2.5 pl-5 pr-4">Операция и дата</th>
                 <th className="py-2.5 px-3">Контрагент</th>
                 <th className="py-2.5 px-3">Статья ДДС</th>
                 <th className="py-2.5 px-3">Статус</th>
-                <th className="py-2.5 pl-3 text-right">Сумма</th>
+                <th className="py-2.5 pl-3 pr-5 text-right">Сумма</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-slate-500">
                     Операций по выбранному фильтру не найдено
                   </td>
                 </tr>
               ) : (
-                filtered.map((tx) => {
+                filtered.map((tx, rowIdx) => {
                   const linkedCp = tx.counterparty_slug
                     ? cpBySlug.get(tx.counterparty_slug)
                     : undefined;
                   const displayTitle =
                     tx.description?.trim() || `Платёж по счёту ЮKassa #${tx.id.slice(0, 8)}`;
+                  const isCpOpen = openPop?.txId === tx.id && openPop.kind === "cp";
+                  const isDdsOpen = openPop?.txId === tx.id && openPop.kind === "dds";
+                  const openUpward = rowIdx >= Math.max(2, filtered.length - 2);
+                  const catDot =
+                    (tx.dds_category_id ? catColorById.get(tx.dds_category_id) : null) ??
+                    "bg-slate-400";
+
                   return (
-                    <tr key={tx.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 pr-4 min-w-[240px] max-w-[340px]">
-                        <div className="font-semibold text-slate-900 leading-snug line-clamp-2">
+                    <tr
+                      key={tx.id}
+                      className="group hover:bg-slate-50/90 transition-colors"
+                    >
+                      {/* 1. Operation & Date */}
+                      <td className="py-2.5 pl-5 pr-4 align-middle min-w-[250px] max-w-[350px]">
+                        <div className="font-semibold text-slate-900 leading-snug truncate" title={displayTitle}>
                           {displayTitle}
                         </div>
-                        <div className="text-[11px] text-slate-600 mt-0.5 tabular-nums">
-                          {formatDateTime(tx.created_at)} · {formatPaymentMethod(tx.payment_method)}
-                          {tx.cancellation_reason
-                            ? ` · ${formatCancelReason(tx.cancellation_reason)}`
-                            : ""}
+                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex items-center gap-1.5 truncate">
+                          <span>{formatDateTime(tx.created_at)}</span>
+                          <span className="text-slate-300">·</span>
+                          <span>{formatPaymentMethod(tx.payment_method)}</span>
+                          {tx.cancellation_reason && (
+                            <>
+                              <span className="text-slate-300">·</span>
+                              <span className="text-rose-600 font-medium truncate">
+                                {formatCancelReason(tx.cancellation_reason)}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 w-[225px]">
-                        <select
-                          aria-label="Контрагент"
-                          value={linkedCp ? linkedCp.slug : ""}
-                          onChange={(e) => void onAssignCounterparty(tx.id, e.target.value)}
-                          className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
+
+                      {/* 2. Counterparty — clean clickable pill + floating popover */}
+                      <td className="py-2.5 px-3 align-middle w-[235px] relative">
+                        <button
+                          type="button"
+                          aria-label={`Изменить контрагента для операции ${displayTitle}`}
+                          aria-expanded={isCpOpen}
+                          onClick={() =>
+                            setOpenPop(isCpOpen ? null : { txId: tx.id, kind: "cp" })
+                          }
+                          className={`w-full max-w-[225px] text-left rounded-lg px-2 py-1.5 -mx-2 transition inline-flex items-center justify-between gap-2 ${
+                            isCpOpen
+                              ? "bg-slate-100 ring-1 ring-slate-300"
+                              : "hover:bg-slate-100/90"
+                          }`}
                         >
-                          <option value="">
-                            {tx.counterparty_slug && !linkedCp
-                              ? `Авто: ${tx.counterparty_slug.slice(0, 16)}`
-                              : "Не привязан"}
-                          </option>
-                          {counterparties.map((cp) => (
-                            <option key={cp.id} value={cp.slug}>
-                              {cp.name}
-                            </option>
-                          ))}
-                        </select>
-                        {linkedCp && (linkedCp.email || linkedCp.phone) && (
-                          <div className="text-[11px] text-emerald-800 font-medium mt-1 truncate">
-                            54-ФЗ: {linkedCp.email || linkedCp.phone}
+                          {linkedCp ? (
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="w-6 h-6 rounded-full bg-slate-900 text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+                                {linkedCp.name.trim().charAt(0).toUpperCase()}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className="text-xs font-semibold text-slate-900 truncate leading-tight"
+                                  title={linkedCp.name}
+                                >
+                                  {linkedCp.name}
+                                </div>
+                                {(linkedCp.email || linkedCp.phone) && (
+                                  <div className="text-[10px] text-emerald-700 font-medium truncate leading-tight mt-0.5">
+                                    54-ФЗ · {linkedCp.email || linkedCp.phone}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 group-hover:text-slate-800">
+                              <UserPlus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              Привязать клиента
+                            </span>
+                          )}
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                              isCpOpen ? "rotate-180 text-slate-700" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {isCpOpen && (
+                          <div
+                            className={`absolute left-3 z-40 w-[260px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                              openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                            }`}
+                          >
+                            <div className="px-3 py-1 text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                              Привязать контрагента (54-ФЗ)
+                            </div>
+                            <div className="max-h-[200px] overflow-y-auto divide-y divide-slate-50">
+                              {counterparties.map((cp) => {
+                                const selected = linkedCp?.slug === cp.slug;
+                                return (
+                                  <button
+                                    key={cp.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenPop(null);
+                                      void onAssignCounterparty(tx.id, cp.slug);
+                                    }}
+                                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition ${
+                                      selected ? "bg-sky-50/80" : "hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold text-slate-900 truncate">
+                                        {cp.name}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 truncate">
+                                        {cp.email || cp.phone || cp.inn || cp.slug}
+                                      </div>
+                                    </div>
+                                    {selected && (
+                                      <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                              {linkedCp && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenPop(null);
+                                    void onAssignCounterparty(tx.id, "");
+                                  }}
+                                  className="w-full px-3 py-2 text-left text-[11px] font-medium text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition"
+                                >
+                                  Снять привязку
+                                </button>
+                              )}
+                            </div>
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3 w-[195px]">
-                        <select
-                          aria-label="Статья ДДС"
-                          value={tx.dds_category_id ?? ""}
-                          onChange={(e) => {
-                            const cid = Number(e.target.value);
-                            if (cid > 0) void onRetagPayment(tx.id, cid);
-                          }}
-                          className="h-9 w-full rounded-lg border border-slate-300 pl-2.5 text-xs text-slate-800 ui-select"
+
+                      {/* 3. DDS Category — clean chip button + floating popover */}
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap relative">
+                        <button
+                          type="button"
+                          aria-label={`Изменить статью ДДС для операции ${displayTitle}`}
+                          aria-expanded={isDdsOpen}
+                          onClick={() =>
+                            setOpenPop(isDdsOpen ? null : { txId: tx.id, kind: "dds" })
+                          }
+                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11px] font-medium transition max-w-[195px] ${
+                            isDdsOpen
+                              ? "bg-slate-100 border-slate-300 text-slate-900"
+                              : "bg-slate-50 border-slate-200/80 text-slate-800 hover:bg-slate-100 hover:border-slate-300"
+                          }`}
                         >
-                          <option value="">Без категории</option>
-                          {categories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${catDot}`} />
+                          <span className="truncate">{tx.dds_category_name || "Без категории"}</span>
+                          <ChevronDown
+                            aria-hidden="true"
+                            className={`w-3 h-3 text-slate-400 shrink-0 transition-transform ${
+                              isDdsOpen ? "rotate-180 text-slate-700" : ""
+                            }`}
+                          />
+                        </button>
+
+                        {isDdsOpen && (
+                          <div
+                            className={`absolute left-3 z-40 w-[220px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                              openUpward ? "bottom-full mb-1" : "top-full mt-1"
+                            }`}
+                          >
+                            <div className="px-3 py-1 text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                              Статья ДДС (обучает CFO)
+                            </div>
+                            <div className="max-h-[210px] overflow-y-auto">
+                              {categories.map((c) => {
+                                const selected = tx.dds_category_id === c.id;
+                                const dot = catColorById.get(c.id) ?? "bg-slate-400";
+                                return (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenPop(null);
+                                      void onRetagPayment(tx.id, c.id);
+                                    }}
+                                    className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition ${
+                                      selected
+                                        ? "bg-sky-50/80 font-semibold text-slate-900"
+                                        : "text-slate-700 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                                      <span className={`w-2 h-2 rounded-full shrink-0 ${dot}`} />
+                                      <span className="truncate">{c.name}</span>
+                                    </span>
+                                    {selected && (
+                                      <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
+
+                      {/* 4. Status Pill */}
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
                         <span
-                          className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                             tx.status === "succeeded"
                               ? "bg-emerald-50 text-emerald-800 border-emerald-200/80"
                               : tx.status === "canceled"
@@ -263,23 +555,46 @@ export function OperationsScreen({
                                 : "bg-amber-50 text-amber-800 border-amber-200/80"
                           }`}
                         >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              tx.status === "succeeded"
+                                ? "bg-emerald-500"
+                                : tx.status === "canceled"
+                                  ? "bg-rose-500"
+                                  : "bg-amber-500"
+                            }`}
+                          />
                           {formatPaymentStatus(tx.status)}
                         </span>
                       </td>
-                      <td className="py-3 pl-3 text-right whitespace-nowrap">
-                        <div className="font-bold text-slate-900 tabular-nums">
-                          {formatRub(tx.amount_value)}
-                        </div>
-                        {tx.status === "succeeded" && (
-                          <button
-                            type="button"
-                            onClick={() => openRefundModalFor(tx.id)}
-                            className="mt-1 text-[11px] font-medium text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 transition-colors"
+
+                      {/* 5. Amount + Inline Refund Trigger */}
+                      <td className="py-2.5 pl-3 pr-5 align-middle text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2.5">
+                          {tx.status === "succeeded" && (
+                            <button
+                              type="button"
+                              title="Оформить возврат 54-ФЗ"
+                              onClick={() => openRefundModalFor(tx.id)}
+                              className="h-6 px-2 rounded-md border border-transparent hover:border-rose-200 hover:bg-rose-50 text-[11px] font-medium text-slate-400 group-hover:text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 transition"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Возврат
+                            </button>
+                          )}
+                          <span
+                            className={`font-bold text-[13px] tabular-nums ${
+                              tx.status === "succeeded"
+                                ? "text-emerald-700"
+                                : tx.status === "canceled"
+                                  ? "text-slate-500 line-through decoration-rose-400/70"
+                                  : "text-slate-900"
+                            }`}
                           >
-                            <RotateCcw className="w-3 h-3" />
-                            Возврат
-                          </button>
-                        )}
+                            {tx.status === "succeeded" ? "+" : ""}
+                            {formatRub(tx.amount_value)}
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -329,7 +644,9 @@ export function OperationsScreen({
                 }}
                 className="w-full h-10 rounded-lg border border-slate-300 pl-3 text-xs text-slate-900 ui-select"
               >
-                {succeededPayments.length === 0 && <option value="">Нет оплаченных платежей</option>}
+                {succeededPayments.length === 0 && (
+                  <option value="">Нет оплаченных платежей</option>
+                )}
                 {succeededPayments.map((p) => (
                   <option key={p.id} value={p.id}>
                     {formatRub(p.amount_value)} — {(p.description || p.id).slice(0, 36)}
