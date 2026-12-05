@@ -13,7 +13,7 @@ import { OperationsScreen } from "@/components/screens/OperationsScreen";
 import { OverviewScreen } from "@/components/screens/OverviewScreen";
 import { SettingsScreen } from "@/components/screens/SettingsScreen";
 import { ApiClientError, api } from "@/lib/api";
-import { exportTransactionsCsv } from "@/lib/format";
+import { exportTransactionsCsv, isInvoiceArchived } from "@/lib/format";
 import type {
   ActionPlanOut,
   AnalyticsSummary,
@@ -43,9 +43,11 @@ export default function YooCfoWorkspacePage() {
   const [forecast, setForecast] = useState<ForecastOut | null>(null);
   const [obligations, setObligations] = useState<ObligationOut[]>([]);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
+  const [transactionsTotal, setTransactionsTotal] = useState<number>(0);
   const [categories, setCategories] = useState<DdsCategoryOut[]>([]);
   const [plans, setPlans] = useState<ActionPlanOut[]>([]);
   const [invoices, setInvoices] = useState<InvoiceOut[]>([]);
+  const [clockMs, setClockMs] = useState<number>(() => Date.now());
   const [counterparties, setCounterparties] = useState<CounterpartyOut[]>([]);
   const [rules, setRules] = useState<MemoryRuleHit[]>([]);
   const [mcpLogs, setMcpLogs] = useState<McpAuditLogOut[]>([]);
@@ -73,7 +75,15 @@ export default function YooCfoWorkspacePage() {
   }, []);
 
   useEffect(() => {
-    return () => {
+    useEffect(() => {
+    const timer = window.setInterval(() => setClockMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const activeInvoicesCount = invoices.filter((i) => !isInvoiceArchived(i, clockMs)).length;
+  const archivedInvoicesCount = invoices.length - activeInvoicesCount;
+
+  return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
@@ -128,9 +138,11 @@ export default function YooCfoWorkspacePage() {
         setForecast(fc);
         setObligations(obs.items);
         setTransactions(txs.items);
+        setTransactionsTotal(typeof txs.total === "number" ? txs.total : txs.items.length);
         setCategories(cats.items);
         setPlans(pls.items);
         setInvoices(invs.items);
+        setClockMs(Date.now());
         setCounterparties(cps.items);
         setRules(rls.items);
         setMemoryBackend(rls.memory_backend);
@@ -675,6 +687,14 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const activeInvoicesCount = invoices.filter((i) => !isInvoiceArchived(i, clockMs)).length;
+  const archivedInvoicesCount = invoices.length - activeInvoicesCount;
+
   return (
     <AppShell
       tenants={tenants}
@@ -694,9 +714,10 @@ export default function YooCfoWorkspacePage() {
       onRunCashGuard={() => void handleRunCashGuard()}
       runningGuard={runningGuard}
       counts={{
-        transactions: transactions.length,
+        transactions: transactionsTotal || transactions.length,
         obligations: obligations.filter((o) => !o.is_paid).length,
-        invoices: invoices.filter((i) => i.status === "pending").length,
+        invoices: activeInvoicesCount,
+        invoicesArchived: archivedInvoicesCount,
         counterparties: counterparties.length,
       }}
       memoryBackend={memoryBackend}
@@ -780,6 +801,7 @@ export default function YooCfoWorkspacePage() {
           counterparties={counterparties}
           activePlan={activePlan}
           sendReceipts={activeTenant?.send_receipts ?? true}
+          nowMs={clockMs}
           onVerifyPayments={handleVerifyAllPendingPlans}
           onDeliver={handleDeliverInvoice}
           onNavigate={setActiveTab}

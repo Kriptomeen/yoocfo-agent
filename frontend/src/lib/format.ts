@@ -302,3 +302,61 @@ export function exportTransactionsCsv(
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export type InvoiceLifecycle = "active" | "paid" | "expired" | "canceled";
+
+export function getInvoiceLifecycle(
+  inv: {
+    status: string;
+    linked_payment_status?: string | null;
+    expires_at?: string | null;
+  },
+  nowMs: number = Date.now()
+): InvoiceLifecycle {
+  if (inv.status === "succeeded" || inv.linked_payment_status === "succeeded") {
+    return "paid";
+  }
+  if (inv.status === "canceled") {
+    return "canceled";
+  }
+  if (inv.expires_at) {
+    const expMs = Date.parse(inv.expires_at);
+    if (!Number.isNaN(expMs) && expMs <= nowMs) {
+      return "expired";
+    }
+  }
+  return "active";
+}
+
+export function isInvoiceArchived(
+  inv: {
+    status: string;
+    linked_payment_status?: string | null;
+    expires_at?: string | null;
+  },
+  nowMs: number = Date.now()
+): boolean {
+  return getInvoiceLifecycle(inv, nowMs) !== "active";
+}
+
+export function formatInvoiceTimeLeft(
+  expiresAt: string | null | undefined,
+  nowMs: number = Date.now()
+): string | null {
+  if (!expiresAt) return null;
+  const expMs = Date.parse(expiresAt);
+  if (Number.isNaN(expMs)) return null;
+  const diffMs = expMs - nowMs;
+  if (diffMs <= 0) return "Срок оплаты истёк";
+  const totalMins = Math.floor(diffMs / 60_000);
+  if (totalMins < 60) {
+    return `осталось ${Math.max(1, totalMins)} мин`;
+  }
+  const hours = Math.floor(totalMins / 60);
+  if (hours < 48) {
+    return `осталось ${hours} ч`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours > 0 ? `осталось ${days} д ${remHours} ч` : `осталось ${days} д`;
+}

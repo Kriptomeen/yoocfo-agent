@@ -40,6 +40,7 @@ interface AppShellProps {
     transactions: number;
     obligations: number;
     invoices: number;
+    invoicesArchived?: number;
     counterparties: number;
   };
   memoryBackend: string;
@@ -131,12 +132,33 @@ export function AppShell({
 }: AppShellProps) {
   const currentMeta = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
 
-  const badgeFor = (id: NavTab): string | null => {
-    if (id === "operations" && counts.transactions > 0) return String(counts.transactions);
-    if (id === "calendar" && counts.obligations > 0) return String(counts.obligations);
-    if (id === "invoices" && counts.invoices > 0) return String(counts.invoices);
-    if (id === "counterparties" && counts.counterparties > 0) return String(counts.counterparties);
-    if (id === "chat") return "Чат";
+  const badgeFor = (id: NavTab): { text: string; title?: string } | null => {
+    if (id === "operations" && counts.transactions > 0) {
+      return { text: String(counts.transactions), title: `Всего операций: ${counts.transactions}` };
+    }
+    if (id === "calendar" && counts.obligations > 0) {
+      return {
+        text: String(counts.obligations),
+        title: `Активных неоплаченных обязательств: ${counts.obligations}`,
+      };
+    }
+    if (id === "invoices" && counts.invoices > 0) {
+      const arch = counts.invoicesArchived ?? 0;
+      return {
+        text: String(counts.invoices),
+        title:
+          arch > 0
+            ? `Активных счетов: ${counts.invoices} · В архиве: ${arch}`
+            : `Активных счетов к оплате: ${counts.invoices}`,
+      };
+    }
+    if (id === "counterparties" && counts.counterparties > 0) {
+      return {
+        text: String(counts.counterparties),
+        title: `Сохранено контрагентов: ${counts.counterparties}`,
+      };
+    }
+    if (id === "chat") return { text: "AI", title: "AI-казначей" };
     return null;
   };
 
@@ -222,6 +244,7 @@ export function AppShell({
                 </span>
                 {badge && (
                   <span
+                    title={badge.title}
                     className={`ml-2 px-1.5 py-0.5 rounded-md text-[10px] tabular-nums inline-flex items-center gap-1 ${
                       item.id === "chat"
                         ? "bg-emerald-500/15 text-emerald-300 font-semibold"
@@ -231,7 +254,7 @@ export function AppShell({
                     {item.id === "chat" && (
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     )}
-                    {item.id === "chat" ? "AI" : badge}
+                    {badge.text}
                   </span>
                 )}
               </button>

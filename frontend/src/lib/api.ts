@@ -211,8 +211,10 @@ export const api = {
   deleteObligation: (tenantId: string, obId: number) =>
     requestJson<void>(`/api/v1/tenants/${tenantId}/obligations/${obId}`, { method: "DELETE" }),
 
-  listActionPlans: (tenantId: string) =>
-    requestJson<{ items: ActionPlanOut[] }>(`/api/v1/tenants/${tenantId}/action-plans`),
+  listActionPlans: (tenantId: string, limit = 20) =>
+    requestJson<{ items: ActionPlanOut[] }>(
+      `/api/v1/tenants/${tenantId}/action-plans?limit=${limit}`
+    ),
 
   triggerCashGuard: (tenantId: string, horizonDays = 14) =>
     requestJson<{ has_gap: boolean; deficit_amount: string; plan_id: string; items_count: number }>(
