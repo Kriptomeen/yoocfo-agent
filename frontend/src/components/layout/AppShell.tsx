@@ -5,7 +5,6 @@ import {
   Activity,
   Bot,
   CalendarDays,
-  ChevronDown,
   CreditCard,
   Download,
   FileSpreadsheet,
@@ -218,24 +217,18 @@ export function AppShell({
               {activeTenant?.store_mode === "live_hackathon_full" ? "9/9 MCP" : "MCP"}
             </span>
           </div>
-          <div className="relative">
-            <select
-              aria-label="Выбрать магазин ЮKassa"
-              value={activeTenant?.id ?? ""}
-              onChange={(e) => onSelectTenant(e.target.value)}
-              className="w-full h-9 rounded-lg bg-slate-800/90 border border-white/15 pl-2.5 pr-9 text-xs text-white ui-select-dark focus:outline-none focus:ring-2 focus:ring-blue-500/60"
-            >
-              {tenants.map((t) => (
-                <option key={t.id} value={t.id} className="bg-slate-900 text-white">
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              className="pointer-events-none w-3.5 h-3.5 text-slate-300 absolute right-2.5 top-1/2 -translate-y-1/2"
-            />
-          </div>
+          <select
+            aria-label="Выбрать магазин ЮKassa"
+            value={activeTenant?.id ?? ""}
+            onChange={(e) => onSelectTenant(e.target.value)}
+            className="w-full h-9 rounded-lg bg-slate-800/90 border border-white/15 pl-2.5 pr-2 text-[11px] text-white ui-select-dark focus:outline-none focus:ring-2 focus:ring-blue-500/60"
+          >
+            {tenants.map((t) => (
+              <option key={t.id} value={t.id} className="bg-slate-900 text-white">
+                {t.name}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => {
