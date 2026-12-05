@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { McpInspectorDrawer } from "@/components/inspector/McpInspectorDrawer";
 import { AppShell } from "@/components/layout/AppShell";
+import { CalendarScreen } from "@/components/screens/CalendarScreen";
+import { CounterpartiesScreen } from "@/components/screens/CounterpartiesScreen";
 import { ForecastScreen } from "@/components/screens/ForecastScreen";
+import { InvoicesScreen } from "@/components/screens/InvoicesScreen";
+import { OperationsScreen } from "@/components/screens/OperationsScreen";
 import { OverviewScreen } from "@/components/screens/OverviewScreen";
 import { ApiClientError, api } from "@/lib/api";
 import { exportTransactionsCsv } from "@/lib/format";
@@ -240,9 +245,156 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  void categories;
-  void mcpLogs;
-  void inspectorOpen;
+  const handleRetagPayment = async (paymentId: string, ddsCategoryId: number) => {
+    if (!activeTenantId) return;
+    try {
+      const res = await api.retagPayment(activeTenantId, paymentId, ddsCategoryId);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast(
+        "ok",
+        `Правило сохранено в ${res.memory_backend.toUpperCase()} (переразмечено похожих: ${res.retagged_similar_count})`
+      );
+    } catch (err) {
+      handleError(err);
+    }
+  };
+
+  const handlePreviewRefund = async (paymentId: string, amount: string, reason: string) => {
+    if (!activeTenantId) return null;
+    setBusyAction(true);
+    try {
+      return await api.refundRequest(activeTenantId, {
+        payment_id: paymentId,
+        amount_value: amount,
+        reason,
+        execute_now: false,
+        confirm: false,
+      });
+    } catch (err) {
+      handleError(err);
+      return null;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleExecuteRefund = async (paymentId: string, amount: string, reason: string) => {
+    if (!activeTenantId || !sessionToken) return null;
+    setBusyAction(true);
+    try {
+      const res = await api.refundRequest(
+        activeTenantId,
+        {
+          payment_id: paymentId,
+          amount_value: amount,
+          reason,
+          execute_now: true,
+          confirm: true,
+        },
+        sessionToken
+      );
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", `Возврат выполнен через ${String(res.channel ?? "MCP")}`);
+      return res;
+    } catch (err) {
+      handleError(err);
+      return null;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCreateObligation = async (payload: Record<string, unknown>) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      await api.createObligation(activeTenantId, payload);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Обязательство добавлено в календарь");
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleShiftObligation = async (ob: ObligationOut, days: number) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      const next = new Date(ob.due_date);
+      next.setDate(next.getDate() + days);
+      await api.updateObligation(activeTenantId, ob.id, {
+        due_date: next.toISOString().slice(0, 10),
+      });
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", `Дата сдвинута на +${days} дн.`);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleMarkPaid = async (ob: ObligationOut) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      await api.updateObligation(activeTenantId, ob.id, { is_paid: true });
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", `Обязательство «${ob.title}» отмечено оплаченным`);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDeleteObligation = async (obId: number) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      await api.deleteObligation(activeTenantId, obId);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Обязательство удалено");
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDeliverInvoice = async (
+    invoiceId: string,
+    payload: { channel: "telegram" | "email"; target: string; message_text: string }
+  ) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      await api.deliverInvoice(activeTenantId, invoiceId, payload);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", `Ссылка отправлена (${payload.channel})`);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleCreateCounterparty = async (payload: Record<string, unknown>) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      await api.createCounterparty(activeTenantId, payload);
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Контрагент сохранён");
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   void onboardingOpen;
 
   return (
@@ -308,11 +460,58 @@ export default function YooCfoWorkspacePage() {
         />
       )}
 
-      {activeTab !== "overview" && activeTab !== "forecast" && (
+      {activeTab === "operations" && (
+        <OperationsScreen
+          transactions={transactions}
+          categories={categories}
+          onRetagPayment={handleRetagPayment}
+          onPreviewRefund={handlePreviewRefund}
+          onExecuteRefund={handleExecuteRefund}
+          busyAction={busyAction}
+        />
+      )}
+
+      {activeTab === "calendar" && (
+        <CalendarScreen
+          forecast={forecast}
+          obligations={obligations}
+          onCreateObligation={handleCreateObligation}
+          onShiftObligation={handleShiftObligation}
+          onMarkPaid={handleMarkPaid}
+          onDeleteObligation={handleDeleteObligation}
+          busyAction={busyAction}
+        />
+      )}
+
+      {activeTab === "invoices" && (
+        <InvoicesScreen
+          invoices={invoices}
+          activePlan={activePlan}
+          onVerifyPayments={handleVerifyPlan}
+          onDeliver={handleDeliverInvoice}
+          busyAction={busyAction}
+        />
+      )}
+
+      {activeTab === "counterparties" && (
+        <CounterpartiesScreen
+          counterparties={counterparties}
+          onCreateCounterparty={handleCreateCounterparty}
+          busyAction={busyAction}
+        />
+      )}
+
+      {(activeTab === "chat" || activeTab === "settings") && (
         <div className="card-surface p-8 text-center text-sm text-slate-500">
-          Раздел подключается в следующем коммите.
+          AI-казначей и Настройки подключаются в Коммите № 14.
         </div>
       )}
+
+      <McpInspectorDrawer
+        open={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        logs={mcpLogs}
+      />
     </AppShell>
   );
 }
