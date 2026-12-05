@@ -201,19 +201,22 @@ export function ForecastScreen({
                 Зона ниже 0 — кассовый разрыв
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> AI-план
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-4 border-t-2 border-dashed border-emerald-600" /> AI-план
               </span>
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: "var(--accent)" }}
+                  className="w-4 border-t-[2.5px]"
+                  style={{ borderColor: "var(--accent)" }}
                 />{" "}
                 Базовый
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Дефицит
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-4 border-t-2 border-dotted border-slate-600" /> Стресс
+              </span>
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className="w-4 border-t-2 border-dashed border-red-600" /> Резерв
               </span>
             </div>
           </div>
@@ -253,8 +256,8 @@ export function ForecastScreen({
                   name="AI-план"
                   stroke="#059669"
                   fill="none"
-                  strokeDasharray="4 3"
-                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  strokeWidth={2.25}
                 />
                 <Area
                   type="monotone"
@@ -268,10 +271,10 @@ export function ForecastScreen({
                   type="monotone"
                   dataKey="pessimistic"
                   name="Стресс"
-                  stroke="#94A3B8"
+                  stroke="#475569"
                   fill="none"
                   strokeDasharray="2 3"
-                  strokeWidth={1.5}
+                  strokeWidth={1.75}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -392,87 +395,119 @@ export function ForecastScreen({
           </div>
         </div>
 
-        <div className="card-surface p-5 space-y-3">
-          <h3 className="font-display font-bold text-sm text-slate-900">
-            Вручную в Excel vs YooCFO Agent
-          </h3>
-          <div className="divide-y divide-slate-100 text-xs">
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <span className="text-slate-600">Свод ДДС и прогноза на 14 дней</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
-                <span className="text-slate-400 line-through">
-                  {analytics?.benchmark_metrics.manual_dds_hours_per_week ?? "3–4 ч/нед"}
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
-                  {analytics?.benchmark_metrics.automated_sync_seconds ?? "< 3 сек"}
-                </span>
-              </span>
+        <div className="card-surface p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Вручную в Excel vs YooCFO Agent
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Окупаемость для малого бизнеса с оборотом от 500 000 ₽/мес
+              </p>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <span className="text-slate-600">Реакция на технический отказ карты</span>
-              <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
-                <span className="text-slate-400 line-through">
-                  {analytics?.benchmark_metrics.manual_decline_reaction ?? "2–3 дня"}
+            <div className="divide-y divide-slate-100 text-xs">
+              <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-slate-700 font-medium">Свод ДДС и прогноза на 14 дней</span>
+                <span className="inline-flex items-center gap-2.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                  <span className="text-slate-500 line-through">
+                    {analytics?.benchmark_metrics.manual_dds_hours_per_week ?? "3–4 ч/нед"}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-emerald-800">
+                    {analytics?.benchmark_metrics.automated_sync_seconds ?? "< 3 сек"}
+                  </span>
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">
-                  {analytics?.benchmark_metrics.agent_decline_reaction ?? "60 сек (СБП)"}
+              </div>
+              <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-slate-700 font-medium">Реакция на технический отказ карты</span>
+                <span className="inline-flex items-center gap-2.5 font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                  <span className="text-slate-500 line-through">
+                    {analytics?.benchmark_metrics.manual_decline_reaction ?? "2–3 дня"}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-emerald-800">
+                    {analytics?.benchmark_metrics.agent_decline_reaction ?? "60 сек (СБП)"}
+                  </span>
                 </span>
-              </span>
+              </div>
+              <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-slate-700 font-medium">Контроль скидок и чеков 54-ФЗ</span>
+                <span className="inline-flex items-center gap-2.5 font-semibold whitespace-nowrap shrink-0">
+                  <span className="text-slate-500 line-through">Вручную</span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-emerald-800">
+                    PolicyGuard + DAGGER
+                  </span>
+                </span>
+              </div>
+              <div className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-slate-700 font-medium">Подписка интегратора (Трек 2)</span>
+                <span
+                  className="font-bold text-sm tabular-nums whitespace-nowrap shrink-0"
+                  style={{ color: "var(--accent)" }}
+                >
+                  {formatRub(analytics?.benchmark_metrics.integrator_subscription_rub ?? "4900")}/мес
+                </span>
+              </div>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <span className="text-slate-600">Подписка интегратора (Трек 2)</span>
-              <span
-                className="font-bold tabular-nums whitespace-nowrap shrink-0"
-                style={{ color: "var(--accent)" }}
-              >
-                {formatRub(analytics?.benchmark_metrics.integrator_subscription_rub ?? "4900")}/мес
-              </span>
-            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+            <span>Потенциал окупаемости подписки за счёт дожима СБП:</span>
+            <span className="font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+              ×{Math.max(1, Math.round(projectedMonthlyGmv / 4900))} в мес.
+            </span>
           </div>
         </div>
       </div>
 
       {/* Technical Declines Recovery + CFO Rules */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
-        <div className="card-surface p-5">
-          <h3 className="font-display font-bold text-sm text-slate-900 mb-3">
-            Технические отказы карт — к дожиму на СБП
-          </h3>
-          {(analytics?.recoverable_declines ?? []).length === 0 ? (
-            <div className="text-xs text-slate-400">
-              Активных невосстановленных отказов 3-D Secure или истёкших карт сейчас нет.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {(analytics?.recoverable_declines ?? []).map((d) => (
-                <div
-                  key={d.payment_id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 truncate">
-                      {d.description || d.payment_id.slice(0, 14)}
+        <div className="card-surface p-5 flex flex-col justify-between gap-4">
+          <div>
+            <h3 className="font-display font-bold text-sm text-slate-900 mb-3">
+              Технические отказы карт — к дожиму на СБП
+            </h3>
+            {(analytics?.recoverable_declines ?? []).length === 0 ? (
+              <div className="text-xs text-slate-500">
+                Активных невосстановленных отказов 3-D Secure или истёкших карт сейчас нет.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {(analytics?.recoverable_declines ?? []).map((d) => (
+                  <div
+                    key={d.payment_id}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-slate-900 leading-snug">
+                        {d.description || d.payment_id.slice(0, 14)}
+                      </div>
+                      <div className="text-[11px] text-rose-700 font-medium mt-0.5">
+                        {formatCancelReason(d.cancellation_reason)} · {formatShortDate(d.created_at)}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-rose-600 font-medium">
-                      {formatCancelReason(d.cancellation_reason)} · {formatShortDate(d.created_at)}
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-bold text-xs text-slate-900 tabular-nums whitespace-nowrap">
+                        {formatRub(d.amount_value)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => onRecoverSbp(d.payment_id)}
+                        className="h-8 px-3 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        Дожать СБП
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="font-bold text-xs text-slate-900 tabular-nums whitespace-nowrap">
-                      {formatRub(d.amount_value)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() => onRecoverSbp(d.payment_id)}
-                      className="h-8 px-2.5 rounded-lg btn-accent text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      Дожать СБП
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+          {(analytics?.recoverable_declines ?? []).length > 0 && (
+            <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-3.5 py-2.5 text-[11px] text-amber-900 flex items-center justify-between gap-2">
+              <span>Кандидатов к мгновенному дожиму через СБП без 3-D Secure:</span>
+              <span className="font-bold tabular-nums whitespace-nowrap">
+                {(analytics?.recoverable_declines ?? []).length} · {formatRub(actualRecoverable)}
+              </span>
             </div>
           )}
         </div>

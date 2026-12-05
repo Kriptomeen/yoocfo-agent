@@ -158,18 +158,18 @@ export function OverviewScreen({
         </div>
       )}
 
-      {/* 4 KPI Cards — unified sans tabular-nums typography */}
+      {/* 4 KPI Cards — unified sans tabular-nums typography, zero orphaned middots */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
-        <div className="card-surface relative overflow-hidden p-5 flex flex-col justify-between">
+        <div className="card-surface card-surface-hover relative overflow-hidden p-5 flex flex-col justify-between">
           <div
             className="absolute top-0 left-0 right-0 h-[3px]"
             style={{ backgroundColor: "var(--accent)" }}
           />
-          <div className="text-xs font-medium text-slate-500">Доступно на счёте</div>
+          <div className="text-xs font-medium text-slate-600">Доступно на счёте</div>
           <div className="mt-2 font-bold text-2xl tracking-tight text-slate-900 tabular-nums whitespace-nowrap">
             {formatRub(forecast?.starting_balance ?? 0)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 whitespace-nowrap">
+          <div className="mt-2.5 text-xs text-slate-600 whitespace-nowrap">
             Безопасный вывод:{" "}
             <span className="font-semibold text-emerald-700 tabular-nums">
               {formatRub(safeWithdrawal)}
@@ -177,12 +177,12 @@ export function OverviewScreen({
           </div>
         </div>
 
-        <div className="card-surface relative overflow-hidden p-5 flex flex-col justify-between">
+        <div className="card-surface card-surface-hover relative overflow-hidden p-5 flex flex-col justify-between">
           <div className="absolute top-0 left-0 right-0 h-[3px] bg-sky-500" />
           <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-medium text-slate-500">Чистая выручка (Net)</div>
+            <div className="text-xs font-medium text-slate-600">Чистая выручка (Net)</div>
             {forecast && toNumber(forecast.revenue_plan.target_amount) > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 text-[10px] font-semibold tabular-nums whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200/70 text-sky-800 text-[11px] font-semibold tabular-nums whitespace-nowrap">
                 План {Math.round(toNumber(forecast.revenue_plan.completion_pct))}%
               </span>
             )}
@@ -190,28 +190,27 @@ export function OverviewScreen({
           <div className="mt-2 font-bold text-2xl tracking-tight text-slate-900 tabular-nums whitespace-nowrap">
             {formatRub(analytics?.net_revenue ?? 0)}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
             <span className="whitespace-nowrap">
               Конверсия:{" "}
-              <span className="font-semibold text-slate-800 tabular-nums">
+              <span className="font-semibold text-slate-900 tabular-nums">
                 {formatPct(analytics?.conversion_rate_pct)}
               </span>
             </span>
-            <span className="text-slate-300">·</span>
             <span className="whitespace-nowrap">
               СБП:{" "}
-              <span className="font-semibold text-slate-800 tabular-nums">
+              <span className="font-semibold text-slate-900 tabular-nums">
                 {formatPct(analytics?.sbp_share_pct)}
               </span>
             </span>
           </div>
         </div>
 
-        <div className="card-surface relative overflow-hidden p-5 flex flex-col justify-between">
+        <div className="card-surface card-surface-hover relative overflow-hidden p-5 flex flex-col justify-between">
           <div
             className={`absolute top-0 left-0 right-0 h-[3px] ${hasGap ? "bg-red-500" : "bg-indigo-500"}`}
           />
-          <div className="text-xs font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-600">
             Минимум за {forecast?.horizon_days ?? 14} дней
           </div>
           <div
@@ -221,29 +220,28 @@ export function OverviewScreen({
           >
             {formatRub(forecast?.cash_gap_alert.min_base_balance ?? 0)}
           </div>
-          <div className="mt-2 text-xs text-slate-500 whitespace-nowrap">
+          <div className="mt-2.5 text-xs text-slate-600 whitespace-nowrap">
             {hasGap
               ? `Пик риска: ${formatShortDate(forecast?.cash_gap_alert.worst_gap_date)}`
               : `Резерв соблюдён (≥ ${formatRub(forecast?.safety_buffer ?? 0)})`}
           </div>
         </div>
 
-        <div className="card-surface relative overflow-hidden p-5 flex flex-col justify-between">
+        <div className="card-surface card-surface-hover relative overflow-hidden p-5 flex flex-col justify-between">
           <div className="absolute top-0 left-0 right-0 h-[3px] bg-amber-500" />
-          <div className="text-xs font-medium text-slate-500">Спасённый GMV и возвраты</div>
+          <div className="text-xs font-medium text-slate-600">Спасённый GMV и возвраты</div>
           <div className="mt-2 font-bold text-2xl tracking-tight text-emerald-700 tabular-nums whitespace-nowrap">
             +{formatRub(analytics?.rescued_gmv_rub ?? 0)}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
             <span className="whitespace-nowrap">
-              К дожиму СБП:{" "}
-              <span className="font-semibold text-amber-700 tabular-nums">
+              Дожим СБП:{" "}
+              <span className="font-semibold text-amber-800 tabular-nums">
                 {formatRub(analytics?.recoverable_declines_rub ?? 0)}
               </span>
             </span>
-            <span className="text-slate-300">·</span>
             <span className="whitespace-nowrap">
-              Возвраты: {formatRub(analytics?.refunds_total ?? 0)}
+              Возвраты: <span className="font-semibold text-slate-800">{formatRub(analytics?.refunds_total ?? 0)}</span>
             </span>
           </div>
         </div>
@@ -305,7 +303,11 @@ export function OverviewScreen({
         </div>
 
         {planHasItems && activePlan ? (
-          <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div
+            className={`mt-4 grid gap-3 ${
+              activePlan.items.length === 1 ? "grid-cols-1" : "grid-cols-1 lg:grid-cols-2"
+            }`}
+          >
             {activePlan.items.map((item) => {
               const isEditable = item.execution_status === "queued";
               const discountOptions = Array.from(
@@ -511,21 +513,28 @@ export function OverviewScreen({
             </div>
             <div className="space-y-2.5">
               {upcomingObs.length === 0 ? (
-                <div className="text-xs text-slate-400">Нет запланированных списаний</div>
+                <div className="text-xs text-slate-500">Нет запланированных списаний</div>
               ) : (
                 upcomingObs.map((ob) => (
                   <div
                     key={ob.id}
-                    className="flex items-center justify-between gap-3 text-xs py-1.5 border-b border-slate-100 last:border-0"
+                    className="flex items-start justify-between gap-3 text-xs py-1.5 border-b border-slate-100 last:border-0"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-slate-800 truncate">{ob.title}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {formatShortDate(ob.due_date)} · {ob.category_name}
-                        {ob.is_critical ? " · Критичный" : ""}
+                      <div className="font-medium text-slate-900 leading-snug line-clamp-2">
+                        {ob.title}
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="whitespace-nowrap">{formatShortDate(ob.due_date)}</span>
+                        <span className="whitespace-nowrap">{ob.category_name}</span>
+                        {ob.is_critical && (
+                          <span className="px-1.5 py-0.2 rounded bg-rose-50 text-rose-700 font-semibold text-[10px] whitespace-nowrap">
+                            Критичный
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <div className="font-semibold text-rose-600 tabular-nums whitespace-nowrap shrink-0">
+                    <div className="font-semibold text-rose-700 tabular-nums whitespace-nowrap shrink-0">
                       −{formatRub(ob.amount_value)}
                     </div>
                   </div>
@@ -548,19 +557,30 @@ export function OverviewScreen({
             </div>
             <div className="space-y-2.5">
               {recentTx.length === 0 ? (
-                <div className="text-xs text-slate-400">Нажмите «Обновить» для синхронизации</div>
+                <div className="text-xs text-slate-500">Нажмите «Обновить» для синхронизации</div>
               ) : (
                 recentTx.map((tx) => (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between gap-3 text-xs py-1.5 border-b border-slate-100 last:border-0"
+                    className="flex items-start justify-between gap-3 text-xs py-1.5 border-b border-slate-100 last:border-0"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-slate-800 truncate">
-                        {tx.description || tx.id.slice(0, 12)}
+                      <div className="font-medium text-slate-900 leading-snug line-clamp-2">
+                        {tx.description || `Платёж ЮKassa #${tx.id.slice(0, 8)}`}
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        {tx.dds_category_name} · {formatPaymentStatus(tx.status)}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                        <span className="truncate">{tx.dds_category_name}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+                            tx.status === "succeeded"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : tx.status === "canceled"
+                                ? "bg-rose-50 text-rose-700"
+                                : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {formatPaymentStatus(tx.status)}
+                        </span>
                       </div>
                     </div>
                     <div
@@ -568,8 +588,8 @@ export function OverviewScreen({
                         tx.status === "succeeded"
                           ? "text-emerald-700"
                           : tx.status === "canceled"
-                            ? "text-rose-600"
-                            : "text-amber-600"
+                            ? "text-rose-700"
+                            : "text-amber-700"
                       }`}
                     >
                       {formatRub(tx.amount_value)}

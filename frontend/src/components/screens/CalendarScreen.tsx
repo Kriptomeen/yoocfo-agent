@@ -142,27 +142,30 @@ export function CalendarScreen({
             Факт ЮKassa (30д): <span className="font-semibold text-emerald-700">+{formatRub(actualNet)}</span>
           </div>
         </div>
-        <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Приход за {horizon} дн. (прогноз)</div>
+        <div className="card-surface card-surface-hover p-4">
+          <div className="text-xs text-slate-600">Приход за {horizon} дн. (прогноз)</div>
           <div className="mt-1 font-bold text-xl tracking-tight text-emerald-700 tabular-nums whitespace-nowrap">
             +{formatRub(forecastExpectedIn + forecastPlanIn)}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            База: {formatRub(forecastExpectedIn)} · AI-план: +{formatRub(forecastPlanIn)}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-600 tabular-nums">
+            <span className="whitespace-nowrap">База: {formatRub(forecastExpectedIn, true)}</span>
+            <span className="whitespace-nowrap text-emerald-700 font-semibold">
+              AI: +{formatRub(forecastPlanIn, true)}
+            </span>
           </div>
         </div>
-        <div className="card-surface p-4">
-          <div className="text-xs text-slate-500">Расход по календарю ({horizon} дн.)</div>
+        <div className="card-surface card-surface-hover p-4">
+          <div className="text-xs text-slate-600">Расход по календарю ({horizon} дн.)</div>
           <div className="mt-1 font-bold text-xl tracking-tight text-rose-600 tabular-nums whitespace-nowrap">
             −{formatRub(totalOutRef)}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            Критичных: <span className="font-semibold text-slate-700">{formatRub(criticalTotal)}</span>
+          <div className="mt-1.5 text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
+            Критичных: <span className="font-semibold text-slate-800">{formatRub(criticalTotal, true)}</span>
           </div>
         </div>
-        <div className="card-surface p-4 flex flex-col justify-between">
+        <div className="card-surface card-surface-hover p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-500">Покрытие календаря</span>
+            <span className="text-slate-600">Покрытие календаря</span>
             <span
               className={`font-bold tabular-nums ${
                 coveragePct >= 100 ? "text-emerald-700" : coveragePct >= 60 ? "text-amber-700" : "text-red-600"
@@ -179,10 +182,10 @@ export function CalendarScreen({
               style={{ width: `${coveragePct}%` }}
             />
           </div>
-          <div className="text-[11px] text-slate-500 tabular-nums">
+          <div className="text-[11px] text-slate-600 tabular-nums whitespace-nowrap truncate">
             {forecast?.cash_gap_alert.has_gap
-              ? `Пик ${formatShortDate(forecast.cash_gap_alert.worst_gap_date)}: −${formatRub(forecast.cash_gap_alert.max_deficit_amount)} до резерва`
-              : `Все списания выше резерва (${formatRub(safety)})`}
+              ? `Пик ${formatShortDate(forecast.cash_gap_alert.worst_gap_date)}: −${formatRub(forecast.cash_gap_alert.max_deficit_amount, true)}`
+              : `Выше резерва (${formatRub(safety, true)})`}
           </div>
         </div>
       </div>
@@ -244,25 +247,25 @@ export function CalendarScreen({
                 } ${isSelected ? "ring-2 ring-offset-1 ring-blue-500/70 shadow-sm" : ""}`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-semibold text-slate-800">
+                  <span className="text-[11px] font-semibold text-slate-900">
                     {formatShortDate(pt.date)}
                   </span>
-                  <span className="text-[10px] uppercase text-slate-400 font-medium">
+                  <span className="text-[10px] uppercase text-slate-500 font-semibold">
                     {weekdayShortRu(pt.date)}
                   </span>
                 </div>
                 {(inc > 0 || planInc > 0) && (
-                  <div className="text-[10px] font-semibold text-emerald-700 mt-0.5 tabular-nums whitespace-nowrap">
+                  <div className="text-[11px] font-semibold text-emerald-700 mt-0.5 tabular-nums whitespace-nowrap">
                     +{Math.round((inc + planInc) / 1000)}k ₽
                   </div>
                 )}
                 {isOutflowDay ? (
                   <div className="flex items-center justify-between gap-1 mt-0.5">
-                    <span className="text-[11px] font-semibold text-rose-600 tabular-nums whitespace-nowrap">
+                    <span className="text-[11px] font-semibold text-rose-700 tabular-nums whitespace-nowrap">
                       −{Math.round(out / 1000)}k ₽
                     </span>
                     {dayObsCount > 0 && (
-                      <span className="px-1 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
+                      <span className="px-1.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
                         {dayObsCount}
                       </span>
                     )}
@@ -270,20 +273,20 @@ export function CalendarScreen({
                 ) : (
                   inc === 0 &&
                   planInc === 0 && (
-                    <div className="text-[10px] text-slate-400 mt-1">
+                    <div className="text-[10px] text-slate-500 mt-1">
                       {isGap ? "ниже резерва" : "без операций"}
                     </div>
                   )
                 )}
                 <div
                   className={`text-xs font-bold mt-1 tabular-nums whitespace-nowrap ${
-                    isGap ? "text-red-700" : "text-slate-900"
+                    isGap ? "text-red-800" : "text-slate-900"
                   }`}
                 >
                   {Math.round(bal / 1000)}k ₽
                 </div>
                 {isGap && (
-                  <div className="text-[9px] font-medium text-red-600 tabular-nums whitespace-nowrap">
+                  <div className="text-[10px] font-semibold text-red-700 tabular-nums whitespace-nowrap">
                     −{Math.round(gapToReserve / 1000)}k до резерва
                   </div>
                 )}
@@ -307,23 +310,23 @@ export function CalendarScreen({
             </div>
             {selectedDayPoint && (
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
-                <span className="text-slate-500">
-                  Начало: <strong className="text-slate-800">{formatRub(selectedDayPoint.opening_balance)}</strong>
+                <span className="text-slate-600">
+                  Начало: <strong className="text-slate-900">{formatRub(selectedDayPoint.opening_balance)}</strong>
                 </span>
-                <span className="text-slate-300">→</span>
+                <span className="text-slate-500 font-semibold">→</span>
                 <span className="text-emerald-700">
                   Приход: <strong>+{formatRub(selectedDayPoint.expected_inflows)}</strong>
                   {toNumber(selectedDayPoint.plan_inflows) > 0 && (
-                    <span className="ml-1 text-emerald-600">
+                    <span className="ml-1 text-emerald-700">
                       (AI +{formatRub(selectedDayPoint.plan_inflows)})
                     </span>
                   )}
                 </span>
-                <span className="text-slate-300">→</span>
-                <span className="text-rose-600">
+                <span className="text-slate-500 font-semibold">→</span>
+                <span className="text-rose-700">
                   Расход: <strong>−{formatRub(selectedDayPoint.scheduled_outflows)}</strong>
                 </span>
-                <span className="text-slate-300">=</span>
+                <span className="text-slate-500 font-semibold">=</span>
                 <span
                   className={`font-bold ${
                     toNumber(selectedDayPoint.base_balance) < safety
