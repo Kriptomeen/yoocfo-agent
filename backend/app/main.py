@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.actions import router as actions_router
 from app.api.analytics import router as analytics_router
@@ -106,6 +108,12 @@ def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True)
     app.include_router(counterparties_router)
     app.include_router(refunds_router)
     app.include_router(chat_router)
+
+    static_dir_raw = container.settings.frontend_static_dir.strip()
+    if static_dir_raw:
+        static_path = Path(static_dir_raw)
+        if static_path.is_dir() and (static_path / "index.html").is_file():
+            app.mount("/", StaticFiles(directory=str(static_path), html=True), name="spa")
 
     return app
 

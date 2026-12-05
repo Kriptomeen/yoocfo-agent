@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # Data directory root for tenant workspaces and SQLite files
     data_dir: Path = Field(default=Path("data"))
 
+    # Optional static SPA export directory (used for single-origin deploy on yoocfo.dagger.su)
+    frontend_static_dir: str = Field(default="")
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
