@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.actions import router as actions_router
 from app.api.analytics import router as analytics_router
+from app.api.chat import router as chat_router
 from app.api.counterparties import router as counterparties_router
 from app.api.deps import AppContainer, build_container, get_container
 from app.api.forecast import router as forecast_router
@@ -19,10 +23,19 @@ from app.mcp_client.yookassa_mcp import YooKassaMcpError
 from app.models.schemas import ApiErrorResponse, ErrorDetail, HealthOut
 from app.security.policy_guard import PolicyViolationError
 from app.security.vault import SessionAuthError
+from app.services.demo_bootstrap import bootstrap_default_tenants_if_empty
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, auto_bootstrap: bool = True) -> FastAPI:
     """Construct and wire the YooCFO Agent FastAPI application."""
+    container = build_container(settings)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if auto_bootstrap:
+            await bootstrap_default_tenants_if_empty(container)
+        yield
+
     app = FastAPI(
         title="YooCFO Agent API",
         version="0.1.0",
@@ -30,8 +43,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Мультитенантный AI-казначей и агент защиты от кассовых разрывов "
             "на базе MCP ЮKassa (Трек 2 — «Интегратор»)."
         ),
+        lifespan=lifespan,
     )
-    app.state.container = build_container(settings)
+    app.state.container = container
 
     app.add_middleware(
         CORSMiddleware,
@@ -91,6 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(actions_router)
     app.include_router(counterparties_router)
     app.include_router(refunds_router)
+    app.include_router(chat_router)
 
     return app
 

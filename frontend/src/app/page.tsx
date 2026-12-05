@@ -3,12 +3,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { McpInspectorDrawer } from "@/components/inspector/McpInspectorDrawer";
 import { AppShell } from "@/components/layout/AppShell";
+import { OnboardingModal } from "@/components/modals/OnboardingModal";
 import { CalendarScreen } from "@/components/screens/CalendarScreen";
+import { ChatScreen } from "@/components/screens/ChatScreen";
 import { CounterpartiesScreen } from "@/components/screens/CounterpartiesScreen";
 import { ForecastScreen } from "@/components/screens/ForecastScreen";
 import { InvoicesScreen } from "@/components/screens/InvoicesScreen";
 import { OperationsScreen } from "@/components/screens/OperationsScreen";
 import { OverviewScreen } from "@/components/screens/OverviewScreen";
+import { SettingsScreen } from "@/components/screens/SettingsScreen";
 import { ApiClientError, api } from "@/lib/api";
 import { exportTransactionsCsv } from "@/lib/format";
 import type {
@@ -395,7 +398,83 @@ export default function YooCfoWorkspacePage() {
     }
   };
 
-  void onboardingOpen;
+  const handleSendChat = async (message: string) => {
+    if (!activeTenantId) return null;
+    try {
+      const resp = await api.sendChat(activeTenantId, message);
+      await loadTenantData(activeTenantId, horizonDays);
+      return resp;
+    } catch (err) {
+      handleError(err);
+      return null;
+    }
+  };
+
+  const handleUpdatePolicy = async (payload: Record<string, unknown>) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      const updated = await api.updatePolicy(activeTenantId, payload);
+      setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      await loadTenantData(activeTenantId, horizonDays);
+      showToast("ok", "Настройки политики и 54-ФЗ сохранены");
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleAddRule = async (ruleText: string) => {
+    if (!activeTenantId) return;
+    setBusyAction(true);
+    try {
+      const res = await api.addRule(activeTenantId, ruleText);
+      setRules(res.items);
+      showToast("ok", `Правило CFO сохранено в ${res.memory_backend.toUpperCase()}`);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleProbeGigaChat = async () => {
+    if (!activeTenantId) return null;
+    setBusyAction(true);
+    try {
+      return await api.probeGigaChat(activeTenantId, {});
+    } catch (err) {
+      handleError(err);
+      return null;
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleProbeMcp = async (payload: { mcp_url: string; mcp_token: string }) => {
+    try {
+      return await api.probeMcp(payload);
+    } catch (err) {
+      handleError(err);
+      return null;
+    }
+  };
+
+  const handleCreateTenant = async (payload: Record<string, unknown>) => {
+    setBusyAction(true);
+    try {
+      const res = await api.createTenant(payload);
+      setTenants((prev) => [...prev, res.tenant]);
+      setActiveTenantId(res.tenant.id);
+      await loadTenantData(res.tenant.id, horizonDays);
+      showToast("ok", `Касса «${res.tenant.name}» подключена за 60 сек без кода!`);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   return (
     <AppShell
@@ -501,16 +580,41 @@ export default function YooCfoWorkspacePage() {
         />
       )}
 
-      {(activeTab === "chat" || activeTab === "settings") && (
-        <div className="card-surface p-8 text-center text-sm text-slate-500">
-          AI-казначей и Настройки подключаются в Коммите № 14.
-        </div>
+      {activeTab === "chat" && (
+        <ChatScreen
+          tenant={activeTenant}
+          forecast={forecast}
+          rules={rules}
+          memoryBackend={memoryBackend}
+          onSendChat={handleSendChat}
+          onApproveDraft={handleApprovePlan}
+          busyAction={busyAction}
+        />
+      )}
+
+      {activeTab === "settings" && (
+        <SettingsScreen
+          tenant={activeTenant}
+          rules={rules}
+          onUpdatePolicy={handleUpdatePolicy}
+          onAddRule={handleAddRule}
+          onProbeGigaChat={handleProbeGigaChat}
+          busyAction={busyAction}
+        />
       )}
 
       <McpInspectorDrawer
         open={inspectorOpen}
         onClose={() => setInspectorOpen(false)}
         logs={mcpLogs}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        onProbeMcp={handleProbeMcp}
+        onCreateTenant={handleCreateTenant}
+        busyAction={busyAction}
       />
     </AppShell>
   );
