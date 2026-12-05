@@ -10,17 +10,19 @@ _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
 _PHONE_RE = re.compile(
     r"(?<!\d)(?:\+?\s?[78][\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})(?!\d)"
 )
+_INN_RE = re.compile(r"(?i)(?:ИНН|INN)\s*[:№#-]?\s*\d{10,12}\b")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def mask_pii_152fz(raw_text: str | None) -> str:
-    """Mask emails, payment card numbers, phone numbers, and control chars before LLM calls."""
+    """Mask emails, cards, phones, INN, and control chars before LLM calls (152-FZ)."""
     if not raw_text:
         return ""
     cleaned = _CTRL_RE.sub(" ", raw_text)
     cleaned = _EMAIL_RE.sub("<EMAIL>", cleaned)
     cleaned = _CARD_RE.sub("<CARD>", cleaned)
     cleaned = _PHONE_RE.sub("<PHONE>", cleaned)
+    cleaned = _INN_RE.sub("<INN>", cleaned)
     return " ".join(cleaned.split())
 
 
