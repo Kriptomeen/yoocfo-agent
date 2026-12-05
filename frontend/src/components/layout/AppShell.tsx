@@ -1,0 +1,338 @@
+"use client";
+
+import React from "react";
+import {
+  Activity,
+  Bot,
+  CalendarDays,
+  CreditCard,
+  Download,
+  FileSpreadsheet,
+  LayoutDashboard,
+  Link2,
+  Plus,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Terminal,
+  Users,
+} from "lucide-react";
+import type { NavTab, TenantOut, ThemeKey } from "@/lib/types";
+
+interface AppShellProps {
+  tenants: TenantOut[];
+  activeTenant: TenantOut | null;
+  onSelectTenant: (id: string) => void;
+  onOpenOnboarding: () => void;
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  horizonDays: number;
+  onChangeHorizon: (days: number) => void;
+  theme: ThemeKey;
+  onChangeTheme: (theme: ThemeKey) => void;
+  onOpenInspector: () => void;
+  onSync: () => void;
+  syncing: boolean;
+  onExportCsv: () => void;
+  onRunCashGuard: () => void;
+  runningGuard: boolean;
+  counts: {
+    transactions: number;
+    obligations: number;
+    invoices: number;
+    counterparties: number;
+  };
+  memoryBackend: string;
+  children: React.ReactNode;
+}
+
+const NAV_ITEMS: Array<{
+  id: NavTab;
+  label: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: "overview",
+    label: "Обзор кассы",
+    subtitle: "Оперативный баланс, проактивный Cash-Guard и риски кассовых разрывов",
+    icon: LayoutDashboard,
+  },
+  {
+    id: "forecast",
+    label: "ДДС и прогноз",
+    subtitle: "3-сценарный Cash Flow, структура ДДС и возврат инкрементального GMV",
+    icon: FileSpreadsheet,
+  },
+  {
+    id: "operations",
+    label: "Операции",
+    subtitle: "Реестр платежей с 1-клик разметкой ДДС и нативными возвратами MCP",
+    icon: CreditCard,
+  },
+  {
+    id: "calendar",
+    label: "Платёжный календарь",
+    subtitle: "14-дневная сетка списаний и защита критичных налогов/ФОТ PolicyGuard",
+    icon: CalendarDays,
+  },
+  {
+    id: "invoices",
+    label: "Счета и ссылки",
+    subtitle: "Счета и платёжные ссылки ЮKassa с чеками 54-ФЗ и доставкой в 1 клик",
+    icon: Link2,
+  },
+  {
+    id: "counterparties",
+    label: "Контрагенты",
+    subtitle: "Справочник клиентов и контактов для чеков 54-ФЗ",
+    icon: Users,
+  },
+  {
+    id: "chat",
+    label: "AI-казначей",
+    subtitle: "Диалоговый агент с Tool Trace, памятью DAGGER и HITL-карточкой",
+    icon: Bot,
+  },
+  {
+    id: "settings",
+    label: "Настройки и API",
+    subtitle: "Подключение MCP ЮKassa, лимиты PolicyGuard, GigaChat и правила CFO",
+    icon: Settings,
+  },
+];
+
+const THEME_DOTS: Array<{ key: ThemeKey; color: string; title: string }> = [
+  { key: "cobalt", color: "#2563EB", title: "Cobalt" },
+  { key: "emerald", color: "#059669", title: "Emerald" },
+  { key: "indigo", color: "#4F46E5", title: "Indigo" },
+];
+
+export function AppShell({
+  tenants,
+  activeTenant,
+  onSelectTenant,
+  onOpenOnboarding,
+  activeTab,
+  onSelectTab,
+  horizonDays,
+  onChangeHorizon,
+  theme,
+  onChangeTheme,
+  onOpenInspector,
+  onSync,
+  syncing,
+  onExportCsv,
+  onRunCashGuard,
+  runningGuard,
+  counts,
+  memoryBackend,
+  children,
+}: AppShellProps) {
+  const currentMeta = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+
+  const badgeFor = (id: NavTab): string | null => {
+    if (id === "operations" && counts.transactions > 0) return String(counts.transactions);
+    if (id === "calendar" && counts.obligations > 0) return String(counts.obligations);
+    if (id === "invoices" && counts.invoices > 0) return String(counts.invoices);
+    if (id === "counterparties" && counts.counterparties > 0) return String(counts.counterparties);
+    if (id === "chat") return "Чат";
+    return null;
+  };
+
+  return (
+    <div className="min-h-screen flex bg-[#F3F6FB] text-slate-900">
+      {/* Executive Dark Sidebar */}
+      <aside className="w-[264px] shrink-0 sticky top-0 h-screen flex flex-col bg-gradient-to-b from-[#0B1221] to-[#0F172A] text-slate-200 border-r border-white/10">
+        {/* Brand */}
+        <div className="px-5 pt-5 pb-4 flex items-center gap-3 border-b border-white/10">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-display font-bold text-sm shadow-md"
+            style={{ backgroundColor: "var(--accent)" }}
+          >
+            YC
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-[15px] tracking-tight text-white leading-tight">
+              YooCFO Agent
+            </div>
+            <div className="text-[11px] text-slate-400">Казначейство бизнеса · MCP</div>
+          </div>
+        </div>
+
+        {/* Tenant Switcher */}
+        <div className="px-4 py-3.5 border-b border-white/10 space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-slate-400 uppercase tracking-wider">
+            <span>Магазин ЮKassa</span>
+            <span className="inline-flex items-center gap-1.5 text-emerald-400 normal-case">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-live" />
+              {activeTenant?.store_mode === "live_hackathon_full" ? "9/9 MCP" : "MCP"}
+            </span>
+          </div>
+          <select
+            value={activeTenant?.id ?? ""}
+            onChange={(e) => onSelectTenant(e.target.value)}
+            className="w-full h-9 rounded-lg bg-slate-800/80 border border-white/10 px-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            {tenants.map((t) => (
+              <option key={t.id} value={t.id} className="bg-slate-900 text-white">
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="w-full h-8 rounded-lg border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Подключить новую кассу
+          </button>
+        </div>
+
+        {/* 8 Nav Tabs */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = item.id === activeTab;
+            const badge = badgeFor(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-medium transition ${
+                  active
+                    ? "bg-white/12 text-white shadow-sm"
+                    : "text-slate-300 hover:bg-white/5 hover:text-white"
+                }`}
+                style={
+                  active
+                    ? {
+                        background:
+                          "linear-gradient(90deg, rgba(37,99,235,0.28) 0%, rgba(255,255,255,0.06) 100%)",
+                        borderLeft: "3px solid var(--accent)",
+                      }
+                    : undefined
+                }
+              >
+                <span className="flex items-center gap-2.5 min-w-0 truncate">
+                  <Icon className="w-4 h-4 shrink-0 opacity-85" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {badge && (
+                  <span className="ml-2 px-1.5 py-0.5 rounded-md bg-white/10 text-[10px] font-mono text-slate-200 tabular-nums">
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Integrations & Cash-Guard */}
+        <div className="p-4 border-t border-white/10 bg-slate-950/40 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              ЮKassa · GigaChat · {memoryBackend.toUpperCase()}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={runningGuard || !activeTenant}
+            onClick={onRunCashGuard}
+            className="w-full h-9 rounded-lg btn-accent text-xs font-semibold flex items-center justify-center gap-1.5"
+          >
+            <Activity className={`w-3.5 h-3.5 ${runningGuard ? "animate-spin" : ""}`} />
+            {runningGuard ? "Проверка Cash-Guard..." : "Проверить риск автономно"}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Canvas */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Sticky Topbar */}
+        <header className="sticky top-0 z-20 bg-[#F3F6FB]/90 backdrop-blur-md border-b border-slate-200/80 px-6 py-3.5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="font-display font-bold text-lg text-slate-900 truncate">
+              {currentMeta.label}
+              {activeTenant ? (
+                <span className="text-slate-400 font-normal"> · {activeTenant.name}</span>
+              ) : null}
+            </h1>
+            <p className="text-xs text-slate-500 truncate">{currentMeta.subtitle}</p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {(activeTab === "overview" || activeTab === "forecast") && (
+              <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5">
+                {[7, 14, 30].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onChangeHorizon(d)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                      horizonDays === d
+                        ? "text-white shadow-sm"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                    style={horizonDays === d ? { backgroundColor: "var(--accent)" } : undefined}
+                  >
+                    {d}д
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 3 Color Themes */}
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1.5">
+              {THEME_DOTS.map((dot) => (
+                <button
+                  key={dot.key}
+                  type="button"
+                  title={`Тема: ${dot.title}`}
+                  onClick={() => onChangeTheme(dot.key)}
+                  className={`w-3.5 h-3.5 rounded-full transition ${
+                    theme === dot.key ? "ring-2 ring-offset-1 ring-slate-400 scale-110" : "opacity-65"
+                  }`}
+                  style={{ backgroundColor: dot.color }}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenInspector}
+              className="h-9 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+              MCP Inspector
+            </button>
+
+            <button
+              type="button"
+              disabled={syncing || !activeTenant}
+              onClick={onSync}
+              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+              Обновить
+            </button>
+
+            <button
+              type="button"
+              onClick={onExportCsv}
+              className="h-9 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
+            </button>
+          </div>
+        </header>
+
+        <main className="p-6 max-w-[1440px] w-full mx-auto space-y-5">{children}</main>
+      </div>
+    </div>
+  );
+}
