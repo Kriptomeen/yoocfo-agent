@@ -316,16 +316,16 @@ export function OperationsScreen({
           </div>
         </div>
 
-        {/* Clean High-Density Table (zero ugly native <select> boxes inside rows) */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+        {/* Clean High-Density Table (zero ugly native <select> boxes, zero horizontal scroll on desktop) */}
+        <div className="overflow-x-auto lg:overflow-visible">
+          <table className="w-full min-w-[840px] lg:min-w-0 table-fixed text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50/90 border-b border-slate-200/80 text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
-                <th className="py-2.5 pl-5 pr-4">Операция и дата</th>
-                <th className="py-2.5 px-3">Контрагент</th>
-                <th className="py-2.5 px-3">Статья ДДС</th>
-                <th className="py-2.5 px-3">Статус</th>
-                <th className="py-2.5 pl-3 pr-5 text-right">Сумма</th>
+                <th className="py-2.5 pl-4 pr-3">Операция и дата</th>
+                <th className="py-2.5 px-2.5 w-[195px]">Контрагент</th>
+                <th className="py-2.5 px-2.5 w-[176px]">Статья ДДС</th>
+                <th className="py-2.5 px-2.5 w-[138px]">Статус</th>
+                <th className="py-2.5 pl-2 pr-4 w-[136px] text-right">Сумма</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -355,17 +355,17 @@ export function OperationsScreen({
                       className="group hover:bg-slate-50/90 transition-colors"
                     >
                       {/* 1. Operation & Date */}
-                      <td className="py-2.5 pl-5 pr-4 align-middle min-w-[250px] max-w-[350px]">
+                      <td className="py-2.5 pl-4 pr-3 align-middle">
                         <div className="font-semibold text-slate-900 leading-snug truncate" title={displayTitle}>
                           {displayTitle}
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex items-center gap-1.5 truncate">
-                          <span>{formatDateTime(tx.created_at)}</span>
-                          <span className="text-slate-300">·</span>
-                          <span>{formatPaymentMethod(tx.payment_method)}</span>
+                          <span className="shrink-0">{formatDateTime(tx.created_at)}</span>
+                          <span className="text-slate-300 shrink-0">·</span>
+                          <span className="shrink-0">{formatPaymentMethod(tx.payment_method)}</span>
                           {tx.cancellation_reason && (
                             <>
-                              <span className="text-slate-300">·</span>
+                              <span className="text-slate-300 shrink-0">·</span>
                               <span className="text-rose-600 font-medium truncate">
                                 {formatCancelReason(tx.cancellation_reason)}
                               </span>
@@ -375,7 +375,7 @@ export function OperationsScreen({
                       </td>
 
                       {/* 2. Counterparty — clean clickable pill + floating popover */}
-                      <td className="py-2.5 px-3 align-middle w-[235px] relative">
+                      <td className="py-2.5 px-2.5 align-middle relative">
                         <button
                           type="button"
                           aria-label={`Изменить контрагента для операции ${displayTitle}`}
@@ -383,7 +383,7 @@ export function OperationsScreen({
                           onClick={() =>
                             setOpenPop(isCpOpen ? null : { txId: tx.id, kind: "cp" })
                           }
-                          className={`w-full max-w-[225px] text-left rounded-lg px-2 py-1.5 -mx-2 transition inline-flex items-center justify-between gap-2 ${
+                          className={`w-full text-left rounded-lg px-2 py-1 -mx-1 transition inline-flex items-center justify-between gap-1.5 ${
                             isCpOpen
                               ? "bg-slate-100 ring-1 ring-slate-300"
                               : "hover:bg-slate-100/90"
@@ -409,9 +409,9 @@ export function OperationsScreen({
                               </div>
                             </div>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 group-hover:text-slate-800">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 group-hover:text-slate-800 truncate">
                               <UserPlus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              Привязать клиента
+                              <span className="truncate">Привязать клиента</span>
                             </span>
                           )}
                           <ChevronDown
@@ -424,14 +424,14 @@ export function OperationsScreen({
 
                         {isCpOpen && (
                           <div
-                            className={`absolute left-3 z-40 w-[260px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                            className={`absolute left-2 z-40 w-[300px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
                               openUpward ? "bottom-full mb-1" : "top-full mt-1"
                             }`}
                           >
                             <div className="px-3 py-1 text-[10px] uppercase tracking-wider font-semibold text-slate-500">
                               Привязать контрагента (54-ФЗ)
                             </div>
-                            <div className="max-h-[200px] overflow-y-auto divide-y divide-slate-50">
+                            <div className="max-h-[210px] overflow-y-auto divide-y divide-slate-50">
                               {counterparties.map((cp) => {
                                 const selected = linkedCp?.slug === cp.slug;
                                 return (
@@ -478,7 +478,7 @@ export function OperationsScreen({
                       </td>
 
                       {/* 3. DDS Category — clean chip button + floating popover */}
-                      <td className="py-2.5 px-3 align-middle whitespace-nowrap relative">
+                      <td className="py-2.5 px-2.5 align-middle relative">
                         <button
                           type="button"
                           aria-label={`Изменить статью ДДС для операции ${displayTitle}`}
@@ -486,7 +486,7 @@ export function OperationsScreen({
                           onClick={() =>
                             setOpenPop(isDdsOpen ? null : { txId: tx.id, kind: "dds" })
                           }
-                          className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11px] font-medium transition max-w-[195px] ${
+                          className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-lg border text-[11px] font-medium transition max-w-full ${
                             isDdsOpen
                               ? "bg-slate-100 border-slate-300 text-slate-900"
                               : "bg-slate-50 border-slate-200/80 text-slate-800 hover:bg-slate-100 hover:border-slate-300"
@@ -504,7 +504,7 @@ export function OperationsScreen({
 
                         {isDdsOpen && (
                           <div
-                            className={`absolute left-3 z-40 w-[220px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
+                            className={`absolute left-2 z-40 w-[230px] rounded-xl border border-slate-200 bg-white shadow-xl py-1.5 ${
                               openUpward ? "bottom-full mb-1" : "top-full mt-1"
                             }`}
                           >
@@ -545,9 +545,9 @@ export function OperationsScreen({
                       </td>
 
                       {/* 4. Status Pill */}
-                      <td className="py-2.5 px-3 align-middle whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                             tx.status === "succeeded"
                               ? "bg-emerald-50 text-emerald-800 border-emerald-200/80"
                               : tx.status === "canceled"
@@ -556,7 +556,7 @@ export function OperationsScreen({
                           }`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                               tx.status === "succeeded"
                                 ? "bg-emerald-500"
                                 : tx.status === "canceled"
@@ -568,18 +568,18 @@ export function OperationsScreen({
                         </span>
                       </td>
 
-                      {/* 5. Amount + Inline Refund Trigger */}
-                      <td className="py-2.5 pl-3 pr-5 align-middle text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2.5">
+                      {/* 5. Amount + Compact Inline Refund Icon Trigger */}
+                      <td className="py-2.5 pl-2 pr-4 align-middle text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1.5">
                           {tx.status === "succeeded" && (
                             <button
                               type="button"
                               title="Оформить возврат 54-ФЗ"
+                              aria-label={`Оформить возврат 54-ФЗ для операции ${displayTitle}`}
                               onClick={() => openRefundModalFor(tx.id)}
-                              className="h-6 px-2 rounded-md border border-transparent hover:border-rose-200 hover:bg-rose-50 text-[11px] font-medium text-slate-400 group-hover:text-slate-600 hover:text-rose-700 inline-flex items-center gap-1 transition"
+                              className="h-6 w-6 rounded-md border border-transparent hover:border-rose-200 hover:bg-rose-50 text-slate-400 group-hover:text-slate-600 hover:text-rose-700 inline-flex items-center justify-center shrink-0 transition"
                             >
-                              <RotateCcw className="w-3 h-3" />
-                              Возврат
+                              <RotateCcw className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <span
