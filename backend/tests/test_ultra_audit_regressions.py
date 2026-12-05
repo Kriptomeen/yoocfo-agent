@@ -577,3 +577,39 @@ def test_counterparty_linking_and_revenue_plan_in_advisor(tmp_path: Path) -> Non
     body = chat.json()
     assert body["hitl_draft"] is None
     assert "1500000.00" in body["answer_markdown"]
+
+
+def test_new_store_same_day_payments_compute_mtd_run_rate() -> None:
+    """When all payments occurred today (new store), run_rate uses MTD pace instead of 0."""
+    engine = create_db_engine("sqlite:///:memory:")
+    init_db(engine)
+    factory = make_session_factory(engine)
+    as_of = date(2026, 12, 5)
+    with factory() as db:
+        tenant = Tenant(
+            id="t-mtd",
+            name="Fresh Store",
+            encrypted_mcp_token="enc",
+            opening_balance=Decimal("100000.00"),
+            balance_as_of=as_of,
+            safety_buffer=Decimal("20000.00"),
+            monthly_revenue_target=Decimal("1500000.00"),
+            workspace_path="data/t-mtd",
+        )
+        db.add(tenant)
+        db.flush()
+        db.add(
+            PaymentCache(
+                tenant_id="t-mtd",
+                id="p_today",
+                status="succeeded",
+                amount_value=Decimal("161000.00"),
+                created_at=datetime(2026, 12, 5, 12, 0, tzinfo=UTC),
+            )
+        )
+        db.commit()
+
+        fc = compute_cashflow_forecast(db, tenant=tenant, horizon_days=14, as_of=as_of)
+        assert fc.revenue_plan.actual_net_to_date == Decimal("161000.00")
+        assert fc.revenue_plan.historical_daily_run_rate == Decimal("32200.00")
+        assert fc.revenue_plan.projected_month_end_net == Decimal("998200.00")

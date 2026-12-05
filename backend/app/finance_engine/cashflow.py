@@ -349,7 +349,13 @@ def compute_cashflow_forecast(
     remaining_days = max(1, days_in_month - today.day)
     rem_needed = max(ZERO, q_money(target - actual_mtd))
     required_daily = q_money(rem_needed / Decimal(remaining_days))
-    run_rate = global_daily_avg
+    if global_daily_avg > ZERO:
+        run_rate = global_daily_avg
+    elif actual_mtd > ZERO:
+        # New store / same-day payments: use honest MTD daily pace (actual_mtd / days elapsed)
+        run_rate = q_money(actual_mtd / Decimal(max(1, today.day)))
+    else:
+        run_rate = ZERO
     projected_eom = q_money(actual_mtd + run_rate * Decimal(days_in_month - today.day))
     projected_gap = q_money(projected_eom - target)
 

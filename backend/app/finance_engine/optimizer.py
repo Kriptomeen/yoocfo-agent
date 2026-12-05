@@ -182,6 +182,9 @@ async def generate_recovery_action_plan(
         dkey = f"{tenant.id}:{cp}:{p.id}"[:128]
         if dkey in active_dedup_keys:
             continue
+        reason_label = (
+            "отказа/таймаута карты" if reason == "mcp_uncompleted_payment" else reason
+        )
         candidates.append(
             {
                 "candidate_source": "canceled_payment",
@@ -190,12 +193,12 @@ async def generate_recovery_action_plan(
                 "counterparty_slug": cp,
                 "original_amount": p.amount_value,
                 "description": (
-                    f"Оплата по СБП (повтор после {reason}): {(p.description or '')[:70]}"
+                    f"Оплата по СБП (повтор после {reason_label}): {(p.description or '')[:70]}"
                 ).strip()[:128],
                 "base_prob": Decimal("0.80"),
                 "suggested_discount": Decimal("0.00"),
                 "expires_hours": 48,
-                "cancel_reason": reason,
+                "cancel_reason": reason_label,
             }
         )
 
