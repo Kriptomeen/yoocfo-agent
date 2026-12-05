@@ -12,6 +12,7 @@ from app.api.counterparties import router as counterparties_router
 from app.api.deps import AppContainer, build_container, get_container
 from app.api.forecast import router as forecast_router
 from app.api.obligations import router as obligations_router
+from app.api.refunds import router as refunds_router
 from app.api.tenants import router as tenants_router
 from app.config import Settings
 from app.mcp_client.yookassa_mcp import YooKassaMcpError
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(forecast_router)
     app.include_router(actions_router)
     app.include_router(counterparties_router)
+    app.include_router(refunds_router)
 
     return app
 
