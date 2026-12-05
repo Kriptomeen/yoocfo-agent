@@ -58,8 +58,10 @@ def _parse_iso_dt(raw: Any) -> datetime:
         try:
             dt = datetime.fromisoformat(cleaned)
             return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-        except ValueError:
-            pass
+        except ValueError as exc:
+            logger.warning(
+                "Failed to parse ISO datetime %r; falling back to utc_now(): %s", raw, exc
+            )
     return utc_now()
 
 
@@ -142,9 +144,25 @@ async def sync_tenant_from_mcp(
     tenant.mcp_capabilities_json = caps.available_tools
 
     # 2. Cursor-paginated payments sync
+    # Preload invoice -> (source_action_item_id, counterparty_slug) map to preserve attribution
+    linked_inv_rows = list(
+        db.scalars(
+            select(InvoiceCache).where(
+                InvoiceCache.tenant_id == tenant.id,
+                InvoiceCache.linked_payment_id.is_not(None),
+            )
+        ).all()
+    )
+    inv_attr_by_pid: dict[str, tuple[int | None, str | None]] = {
+        inv.linked_payment_id: (inv.source_action_item_id, inv.counterparty_slug)
+        for inv in linked_inv_rows
+        if inv.linked_payment_id
+    }
+
     payments_count = 0
     cursor: str | None = None
     seen_cursors: set[str] = set()
+    seen_payments: dict[str, PaymentCache] = {}
     for _ in range(MAX_SYNC_PAGES):
         page = await mcp_client.get_payments(created_at_gte=since_iso, limit=100, cursor=cursor)
         items = page.get("items", [])
@@ -163,27 +181,30 @@ async def sync_tenant_from_mcp(
             cancel_reason = _extract_cancellation_reason(raw)
             conf_url = _extract_confirmation_url(raw)
             created_at = _parse_iso_dt(raw.get("created_at"))
+            inv_action_id, inv_cp_slug = inv_attr_by_pid.get(pid, (None, None))
 
-            existing = db.get(PaymentCache, (tenant.id, pid))
+            existing = seen_payments.get(pid) or db.get(PaymentCache, (tenant.id, pid))
             if existing is None:
-                db.add(
-                    PaymentCache(
-                        tenant_id=tenant.id,
-                        id=pid,
-                        status=str(raw.get("status", "pending")),
-                        amount_value=amt_val,
-                        amount_currency=amt_cur,
-                        description=desc,
-                        normalized_desc=norm_desc,
-                        normalized_desc_hash=norm_hash,
-                        payment_method=pm_type,
-                        payment_method_id=pm_id,
-                        cancellation_reason=cancel_reason,
-                        confirmation_url=conf_url,
-                        created_at=created_at,
-                        synced_at=utc_now(),
-                    )
+                obj = PaymentCache(
+                    tenant_id=tenant.id,
+                    id=pid,
+                    status=str(raw.get("status", "pending")),
+                    amount_value=amt_val,
+                    amount_currency=amt_cur,
+                    description=desc,
+                    normalized_desc=norm_desc,
+                    normalized_desc_hash=norm_hash,
+                    payment_method=pm_type,
+                    payment_method_id=pm_id,
+                    cancellation_reason=cancel_reason,
+                    confirmation_url=conf_url,
+                    counterparty_slug=inv_cp_slug,
+                    source_action_item_id=inv_action_id,
+                    created_at=created_at,
+                    synced_at=utc_now(),
                 )
+                db.add(obj)
+                seen_payments[pid] = obj
             else:
                 existing.status = str(raw.get("status", existing.status))
                 existing.amount_value = amt_val
@@ -191,7 +212,12 @@ async def sync_tenant_from_mcp(
                 existing.payment_method_id = pm_id or existing.payment_method_id
                 existing.cancellation_reason = cancel_reason or existing.cancellation_reason
                 existing.confirmation_url = conf_url or existing.confirmation_url
+                if existing.source_action_item_id is None and inv_action_id is not None:
+                    existing.source_action_item_id = inv_action_id
+                if not existing.counterparty_slug and inv_cp_slug:
+                    existing.counterparty_slug = inv_cp_slug
                 existing.synced_at = utc_now()
+                seen_payments[pid] = existing
             payments_count += 1
 
         next_cur = page.get("next_cursor")
@@ -205,6 +231,7 @@ async def sync_tenant_from_mcp(
     if "get_refunds" in caps.resolved_names:
         r_cursor: str | None = None
         seen_r_cursors: set[str] = set()
+        seen_refunds: dict[str, RefundCache] = {}
         for _ in range(MAX_SYNC_PAGES):
             try:
                 r_page = await mcp_client.get_refunds(
@@ -228,26 +255,27 @@ async def sync_tenant_from_mcp(
                 amt_obj = raw.get("amount") or {}
                 amt_val = q_money(Decimal(str(amt_obj.get("value", "0.00"))))
                 amt_cur = str(amt_obj.get("currency", tenant.currency))[:3]
-                existing_r = db.get(RefundCache, (tenant.id, rid))
+                existing_r = seen_refunds.get(rid) or db.get(RefundCache, (tenant.id, rid))
                 if existing_r is None:
-                    db.add(
-                        RefundCache(
-                            tenant_id=tenant.id,
-                            id=rid,
-                            payment_id=str(raw.get("payment_id", "")),
-                            status=str(raw.get("status", "pending")),
-                            amount_value=amt_val,
-                            amount_currency=amt_cur,
-                            description=str(raw["description"])[:250]
-                            if raw.get("description")
-                            else None,
-                            created_at=_parse_iso_dt(raw.get("created_at")),
-                            synced_at=utc_now(),
-                        )
+                    r_obj = RefundCache(
+                        tenant_id=tenant.id,
+                        id=rid,
+                        payment_id=str(raw.get("payment_id", "")),
+                        status=str(raw.get("status", "pending")),
+                        amount_value=amt_val,
+                        amount_currency=amt_cur,
+                        description=str(raw["description"])[:250]
+                        if raw.get("description")
+                        else None,
+                        created_at=_parse_iso_dt(raw.get("created_at")),
+                        synced_at=utc_now(),
                     )
+                    db.add(r_obj)
+                    seen_refunds[rid] = r_obj
                 else:
                     existing_r.status = str(raw.get("status", existing_r.status))
                     existing_r.synced_at = utc_now()
+                    seen_refunds[rid] = existing_r
                 refunds_count += 1
 
             next_rc = r_page.get("next_cursor")

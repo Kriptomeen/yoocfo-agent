@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 async def bootstrap_default_tenants_if_empty(container: AppContainer) -> int:
     """Create initial tenant(s) strictly from environment variables when DB has zero tenants."""
     cfg = container.settings
-    if not cfg.yookassa_mcp_token:
+    if not cfg.enable_demo_bootstrap or not cfg.yookassa_mcp_token:
         return 0
 
     with container.session_factory() as db:
@@ -28,7 +29,7 @@ async def bootstrap_default_tenants_if_empty(container: AppContainer) -> int:
         if existing_count > 0:
             return 0
 
-        today = datetime.now(UTC).date()
+        today = datetime.now(ZoneInfo("Europe/Moscow")).date()
         created_tenants: list[tuple[Tenant, list[str]]] = []
 
         # Tenant 1: Primary Hackathon Store (#1550007)

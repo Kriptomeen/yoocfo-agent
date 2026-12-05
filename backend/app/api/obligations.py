@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import calendar
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +15,20 @@ from app.models.schemas import ObligationCreate, ObligationOut, ObligationUpdate
 from app.security.policy_guard import PolicyGuard
 
 router = APIRouter(prefix="/api/v1", tags=["obligations"])
+
+
+def _next_cycle_date(cur: date, recurrence: str) -> date:
+    if recurrence == "weekly":
+        return cur + timedelta(days=7)
+    if recurrence == "monthly":
+        next_m = cur.month + 1
+        next_y = cur.year
+        if next_m > 12:
+            next_m = 1
+            next_y += 1
+        last_day = calendar.monthrange(next_y, next_m)[1]
+        return date(next_y, next_m, min(cur.day, last_day))
+    return cur
 
 
 @router.get("/tenants/{tenant_id}/obligations")
@@ -84,7 +101,26 @@ def update_obligation(
         PolicyGuard.validate_obligation_shift(ob, payload.due_date)
         ob.due_date = payload.due_date
     if payload.is_paid is not None:
-        ob.is_paid = payload.is_paid
+        if payload.is_paid and not ob.is_paid and ob.recurrence in ("weekly", "monthly"):
+            # Record current cycle as a settled 'once' obligation and advance recurring rule
+            db.add(
+                PlannedObligation(
+                    tenant_id=ob.tenant_id,
+                    title=ob.title,
+                    category_name=ob.category_name,
+                    amount_value=ob.amount_value,
+                    currency=ob.currency,
+                    due_date=ob.due_date,
+                    recurrence="once",
+                    is_critical=ob.is_critical,
+                    is_paid=True,
+                    counterparty_slug=ob.counterparty_slug,
+                )
+            )
+            ob.due_date = _next_cycle_date(ob.due_date, ob.recurrence)
+            ob.is_paid = False
+        else:
+            ob.is_paid = payload.is_paid
 
     db.commit()
     db.refresh(ob)
@@ -106,5 +142,6 @@ def delete_obligation(
     )
     if ob is None:
         raise HTTPException(status_code=404, detail="Obligation not found")
+    PolicyGuard.validate_obligation_delete(ob)
     db.delete(ob)
     db.commit()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any, TypeVar
@@ -11,6 +12,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.llm.prompts import strip_json_fences
+from app.security.vault import DEFAULT_ALLOWED_GIGACHAT_HOSTS, validate_allowed_https_url
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +38,18 @@ class GigaChatClient:
         ca_bundle: str = "",
         timeout_seconds: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        allowed_hosts: set[str] | None = None,
     ) -> None:
         self._auth_key = auth_key.strip()
-        self._base_url = base_url.rstrip("/")
+        if transport is None:
+            validated_base = validate_allowed_https_url(
+                base_url,
+                allowed_hosts=allowed_hosts or DEFAULT_ALLOWED_GIGACHAT_HOSTS,
+                label="gigachat_base_url",
+            )
+            self._base_url = validated_base.rstrip("/")
+        else:
+            self._base_url = base_url.rstrip("/")
         self._auth_url = auth_url
         self._model = model
         self._scope = scope
@@ -47,6 +58,7 @@ class GigaChatClient:
         self._transport = transport
         self._access_token: str | None = None
         self._token_expires_at: float = 0.0
+        self._token_lock = asyncio.Lock()
 
     @property
     def is_configured(self) -> bool:
@@ -56,40 +68,55 @@ class GigaChatClient:
     def model(self) -> str:
         return self._model
 
-    async def _get_access_token(self) -> str:
+    async def _get_access_token(self, *, force_refresh: bool = False) -> str:
         now = time.time()
-        if self._access_token and now < self._token_expires_at:
+        if not force_refresh and self._access_token and now < self._token_expires_at:
             return self._access_token
 
-        if not self._auth_key:
-            raise GigaChatError("GIGACHAT_AUTH_KEY is not configured.")
+        async with self._token_lock:
+            now = time.time()
+            if not force_refresh and self._access_token and now < self._token_expires_at:
+                return self._access_token
 
-        headers = {
-            "Authorization": f"Basic {self._auth_key}",
-            "RqUID": str(uuid4()),
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-        }
-        async with httpx.AsyncClient(
-            verify=self._verify, timeout=self._timeout, transport=self._transport
-        ) as client:
-            resp = await client.post(
-                self._auth_url,
-                headers=headers,
-                data={"scope": self._scope},
-            )
-        if resp.status_code >= 400:
-            raise GigaChatError(f"GigaChat OAuth HTTP {resp.status_code}")
+            if not self._auth_key:
+                raise GigaChatError("GIGACHAT_AUTH_KEY is not configured.")
 
-        body = resp.json()
-        token = body.get("access_token")
-        if not isinstance(token, str) or not token:
-            raise GigaChatError("GigaChat OAuth response missing access_token.")
+            headers = {
+                "Authorization": f"Basic {self._auth_key}",
+                "RqUID": str(uuid4()),
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+            }
+            try:
+                async with httpx.AsyncClient(
+                    verify=self._verify,
+                    timeout=self._timeout,
+                    transport=self._transport,
+                    follow_redirects=False,
+                ) as client:
+                    resp = await client.post(
+                        self._auth_url,
+                        headers=headers,
+                        data={"scope": self._scope},
+                    )
+            except httpx.HTTPError as exc:
+                raise GigaChatError(f"GigaChat OAuth network error: {exc}") from exc
 
-        self._access_token = token
-        # Cache for 29 minutes (tokens expire after 30 minutes)
-        self._token_expires_at = now + 29 * 60
-        return token
+            if resp.status_code >= 400:
+                raise GigaChatError(f"GigaChat OAuth HTTP {resp.status_code}")
+
+            try:
+                body = resp.json()
+            except ValueError as exc:
+                raise GigaChatError("GigaChat OAuth returned non-JSON response.") from exc
+            token = body.get("access_token") if isinstance(body, dict) else None
+            if not isinstance(token, str) or not token:
+                raise GigaChatError("GigaChat OAuth response missing access_token.")
+
+            self._access_token = token
+            # Cache for 29 minutes (tokens expire after 30 minutes)
+            self._token_expires_at = time.time() + 29 * 60
+            return token
 
     async def complete_text(
         self,
@@ -112,26 +139,36 @@ class GigaChatClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        async with httpx.AsyncClient(
-            verify=self._verify, timeout=self._timeout, transport=self._transport
-        ) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-
-        if resp.status_code == 401:
-            # Force one token refresh on expiry race
-            self._access_token = None
-            token = await self._get_access_token()
-            headers["Authorization"] = f"Bearer {token}"
+        try:
             async with httpx.AsyncClient(
-                verify=self._verify, timeout=self._timeout, transport=self._transport
+                verify=self._verify,
+                timeout=self._timeout,
+                transport=self._transport,
+                follow_redirects=False,
             ) as client:
                 resp = await client.post(url, headers=headers, json=payload)
+
+            if resp.status_code == 401:
+                token = await self._get_access_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                async with httpx.AsyncClient(
+                    verify=self._verify,
+                    timeout=self._timeout,
+                    transport=self._transport,
+                    follow_redirects=False,
+                ) as client:
+                    resp = await client.post(url, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            raise GigaChatError(f"GigaChat completions network error: {exc}") from exc
 
         if resp.status_code >= 400:
             raise GigaChatError(f"GigaChat completions HTTP {resp.status_code}")
 
-        data = resp.json()
-        choices = data.get("choices")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise GigaChatError("GigaChat completions returned non-JSON response.") from exc
+        choices = data.get("choices") if isinstance(data, dict) else None
         if not isinstance(choices, list) or not choices:
             raise GigaChatError("GigaChat returned empty choices.")
         content = choices[0].get("message", {}).get("content", "")
@@ -157,8 +194,27 @@ class GigaChatClient:
         raise GigaChatError(f"GigaChat structured output failed validation: {last_err}")
 
     async def probe(self) -> dict[str, Any]:
-        """Verify OAuth credentials and measure latency."""
+        """Verify OAuth credentials + API endpoint reachability and measure latency."""
         started = time.perf_counter()
-        await self._get_access_token()
+        token = await self._get_access_token()
+        models_url = f"{self._base_url}/v1/models"
+        try:
+            async with httpx.AsyncClient(
+                verify=self._verify,
+                timeout=self._timeout,
+                transport=self._transport,
+                follow_redirects=False,
+            ) as client:
+                resp = await client.get(
+                    models_url,
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept": "application/json",
+                    },
+                )
+        except httpx.HTTPError as exc:
+            raise GigaChatError(f"GigaChat /v1/models network error: {exc}") from exc
+        if resp.status_code >= 400:
+            raise GigaChatError(f"GigaChat /v1/models HTTP {resp.status_code}")
         elapsed = int((time.perf_counter() - started) * 1000)
         return {"ok": True, "model": self._model, "latency_ms": elapsed}

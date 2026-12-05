@@ -117,13 +117,16 @@ def _expand_obligations_in_horizon(
             if start_date <= cur <= end_date:
                 by_date[cur].append(ob)
         elif ob.recurrence == "weekly":
-            while cur < start_date:
-                cur += timedelta(days=7)
+            if cur < start_date:
+                weeks_skip = ((start_date - cur).days + 6) // 7
+                cur += timedelta(days=weeks_skip * 7)
             while cur <= end_date:
                 by_date[cur].append(ob)
                 cur += timedelta(days=7)
         elif ob.recurrence == "monthly":
             y, m, d = cur.year, cur.month, cur.day
+            if (y, m) < (start_date.year, start_date.month):
+                y, m = start_date.year, start_date.month
             while True:
                 last_day = calendar.monthrange(y, m)[1]
                 occ = date(y, m, min(d, last_day))
@@ -150,7 +153,7 @@ def compute_cashflow_forecast(
     """Build 3-scenario Decimal Cash Flow forecast and detect cash gaps."""
     tz = ZoneInfo(tenant.timezone)
     today = as_of or datetime.now(tz).date()
-    horizon = horizon_days if horizon_days in (7, 14, 30) else 14
+    horizon = max(7, min(30, int(horizon_days)))
 
     payments = list(
         db.scalars(select(PaymentCache).where(PaymentCache.tenant_id == tenant.id)).all()
@@ -179,15 +182,15 @@ def compute_cashflow_forecast(
         diff = q_money(daily_pay[d] - daily_ref[d])
         return diff if diff > ZERO else ZERO
 
-    # 2. Anchor starting balance B_0 on as_of (adjust if as_of > tenant.balance_as_of)
+    # 2. Anchor starting balance B_0 on as_of (include realized flows on [balance_as_of, today])
     b0 = q_money(tenant.opening_balance)
-    if today > tenant.balance_as_of:
+    if today >= tenant.balance_as_of:
         cur_d = tenant.balance_as_of
-        while cur_d < today:
+        while cur_d <= today:
             b0 = q_money(b0 + daily_pay[cur_d] - daily_ref[cur_d])
             cur_d += timedelta(days=1)
         for ob in obligations:
-            if ob.is_paid and tenant.balance_as_of <= ob.due_date < today:
+            if ob.is_paid and tenant.balance_as_of <= ob.due_date <= today:
                 b0 = q_money(b0 - ob.amount_value)
 
     # 3. 28-day weekday profile (NO double deduction of refunds — already subtracted in F(d))
@@ -229,12 +232,15 @@ def compute_cashflow_forecast(
                     ActionItem.tenant_id == tenant.id,
                     ActionItem.plan_id == include_action_plan_id,
                     ActionItem.selected.is_(True),
+                    ActionItem.execution_status.in_(("queued", "created")),
                 )
             ).all()
         )
         for item in plan_items:
             if item.candidate_source == "pending_invoice" and item.source_object_id:
                 replaced_invoice_ids.add(item.source_object_id)
+            if item.mcp_object_id:
+                replaced_invoice_ids.add(item.mcp_object_id)
 
     weighted_pending: dict[date, Decimal] = defaultdict(lambda: ZERO)
     replaced_pending: dict[date, Decimal] = defaultdict(lambda: ZERO)
@@ -274,6 +280,7 @@ def compute_cashflow_forecast(
     series: list[CashFlowPoint] = []
 
     min_base = b0
+    min_gap_balance: Decimal | None = None
     first_gap_date: date | None = None
     worst_gap_date: date | None = None
     safety = q_money(tenant.safety_buffer)
@@ -288,14 +295,14 @@ def compute_cashflow_forecast(
         cum_opt_delta = q_money(cum_opt_delta + plan_inflow[d_t] - replaced_pending[d_t])
         b_opt = q_money(b_base + cum_opt_delta)
 
+        if step == 1 or b_base < min_base:
+            min_base = b_base
         if b_base < safety:
             if first_gap_date is None:
                 first_gap_date = d_t
-            if worst_gap_date is None or b_base < min_base:
+            if min_gap_balance is None or b_base < min_gap_balance:
+                min_gap_balance = b_base
                 worst_gap_date = d_t
-                min_base = b_base
-        elif worst_gap_date is None and b_base < min_base:
-            min_base = b_base
 
         series.append(
             CashFlowPoint(

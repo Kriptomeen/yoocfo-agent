@@ -118,7 +118,7 @@ class SqliteFtsMemoryProvider:
                     text=r.text,
                     score=1.0,
                 )
-                for r in rows[: max(top_k, 50)]
+                for r in rows
             ]
 
         query_tokens = _tokenize(query)
@@ -218,7 +218,7 @@ class SqliteFtsMemoryProvider:
             )
             to_delete: list[int] = []
             for row in rows:
-                haystack = f"{row.domain} {row.topic or ''} {row.text}".lower()
+                haystack = f"{row.topic or ''} {row.text}".lower()
                 if all(tok in haystack for tok in tokens):
                     self._sync_fts_delete(db, row)
                     to_delete.append(row.id)

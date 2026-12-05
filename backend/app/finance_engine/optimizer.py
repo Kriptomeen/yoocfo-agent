@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -65,8 +66,10 @@ def _rule_forbids_discount(
         )
         if not no_disc:
             continue
-        # Match either counterparty mention, keyword overlap, or global VIP/package rule
+        # Match either counterparty mention, global ban, or keyword overlap
         if slug_low and slug_low in low:
+            return rule
+        if any(g in low for g in ("всем", "никому", "любым", "всегда без скид")):
             return rule
         for kw in ("вип", "vip", "годов", "пакет", "ретейнер", "курс", "подписк"):
             if kw in low and (kw in desc_low or kw in slug_low):
@@ -109,15 +112,29 @@ async def generate_recovery_action_plan(
     invoices = list(
         db.scalars(select(InvoiceCache).where(InvoiceCache.tenant_id == tenant.id)).all()
     )
+    # Exclude candidates that already have an active (executing/created) ActionItem
+    active_dedup_keys = set(
+        db.scalars(
+            select(ActionItem.dedup_key).where(
+                ActionItem.tenant_id == tenant.id,
+                ActionItem.execution_status.in_(("executing", "created")),
+            )
+        ).all()
+    )
+    tz = ZoneInfo(tenant.timezone)
 
-    # Track latest succeeded payment per normalized_desc_hash to skip already-recovered cancels
-    latest_ok_by_hash: dict[str, date] = {}
+    # Track latest succeeded payment UTC timestamp per normalized_desc_hash
+    latest_ok_by_hash: dict[str, datetime] = {}
     for p in payments:
         if p.status == "succeeded" and p.normalized_desc_hash:
-            d = p.created_at.date()
+            ts = (
+                p.created_at
+                if p.created_at.tzinfo is not None
+                else p.created_at.replace(tzinfo=UTC)
+            )
             prev = latest_ok_by_hash.get(p.normalized_desc_hash)
-            if prev is None or d > prev:
-                latest_ok_by_hash[p.normalized_desc_hash] = d
+            if prev is None or ts > prev:
+                latest_ok_by_hash[p.normalized_desc_hash] = ts
 
     candidates: list[dict[str, object]] = []
 
@@ -126,6 +143,9 @@ async def generate_recovery_action_plan(
         if inv.status != "pending":
             continue
         cp = inv.counterparty_slug or "client_invoice"
+        dkey = f"{tenant.id}:{cp}:{inv.id}"[:128]
+        if dkey in active_dedup_keys:
+            continue
         candidates.append(
             {
                 "candidate_source": "pending_invoice",
@@ -149,15 +169,19 @@ async def generate_recovery_action_plan(
         reason = (p.cancellation_reason or "").lower()
         if reason not in RECOVERABLE_CANCEL_REASONS:
             continue
-        if p.created_at.date() < cutoff:
+        p_ts = p.created_at if p.created_at.tzinfo is not None else p.created_at.replace(tzinfo=UTC)
+        if p_ts.astimezone(tz).date() < cutoff:
             continue
         if (
             p.normalized_desc_hash
             and p.normalized_desc_hash in latest_ok_by_hash
-            and latest_ok_by_hash[p.normalized_desc_hash] >= p.created_at.date()
+            and latest_ok_by_hash[p.normalized_desc_hash] > p_ts
         ):
             continue
         cp = p.counterparty_slug or f"client_{p.id[:8]}"
+        dkey = f"{tenant.id}:{cp}:{p.id}"[:128]
+        if dkey in active_dedup_keys:
+            continue
         candidates.append(
             {
                 "candidate_source": "canceled_payment",
@@ -195,7 +219,8 @@ async def generate_recovery_action_plan(
         ban_rule = _rule_forbids_discount(all_rules, cp, desc)
         if ban_rule:
             disc = ZERO
-            saved = q_money(orig * Decimal("0.03"))
+            baseline_disc = min(Decimal("2.00"), max_disc)
+            saved = q_money(orig * (baseline_disc / HUNDRED))
             badge = (
                 f"Память CFO ({memory_provider.backend_name}): 0% скидки — "
                 f"{ban_rule[:85]} (сохранено ~{saved:.0f} ₽ маржи)"
@@ -252,7 +277,7 @@ async def generate_recovery_action_plan(
         )
     else:
         summary = (
-            f"Кассового разрыва на горизонте {horizon_days} дн. нет. "
+            f"Кассового разрыва на горизонте {forecast.horizon_days} дн. нет. "
             f"Сформировано {len(selected_cands)} проактивных действий возврата выручки "
             f"на сумму {accum:.2f} {tenant.currency}."
         )

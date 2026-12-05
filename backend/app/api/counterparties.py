@@ -6,6 +6,7 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, get_tenant_or_404
@@ -76,6 +77,19 @@ def create_counterparty(
         default_discount_pct=payload.default_discount_pct,
     )
     db.add(cp)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "COUNTERPARTY_EXISTS",
+                    "message": f"Контрагент '{slug}' уже существует.",
+                    "details": {"slug": slug},
+                }
+            },
+        ) from exc
     db.refresh(cp)
     return CounterpartyOut.model_validate(cp)

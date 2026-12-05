@@ -5,10 +5,11 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -54,33 +55,44 @@ class ChatResponseOut(BaseModel):
     memory_context_used: list[str] = Field(default_factory=list)
 
 
+_ACTION_INTENT_RE = re.compile(
+    r"(?:"
+    r"выстав\w*\s+(?:сч[её]т|ссылк)"
+    r"|созда\w*\s+(?:сч[её]т|ссылк|план|черновик)"
+    r"|подготов\w*\s+(?:сч[её]т|ссылк|план|черновик|дожим)"
+    r"|сформиру\w*\s+(?:сч[её]т|ссылк|план|черновик)"
+    r"|отправ\w*\s+(?:сч[её]т|ссылк|напомин)"
+    r"|закро\w*\s+(?:кассов\w*\s+)?разрыв"
+    r"|дожм\w*|дожим\w*"
+    r")",
+    re.IGNORECASE,
+)
+
+
 def _extract_requested_amount(text: str) -> Decimal | None:
-    match = re.search(r"(\d[\d\s]{2,10}(?:[.,]\d{1,2})?)", text)
-    if not match:
-        return None
-    raw = match.group(1).replace(" ", "").replace(",", ".")
-    try:
-        val = q_money(Decimal(raw))
-        return val if val >= Decimal("1.00") else None
-    except Exception:
-        return None
+    for match in re.finditer(r"(\d[\d\s]{2,10}(?:[.,]\d{1,2})?)", text):
+        raw_token = match.group(1).strip()
+        raw = raw_token.replace(" ", "").replace(",", ".")
+        try:
+            val = q_money(Decimal(raw))
+        except Exception:
+            continue
+        # Skip standalone calendar years (e.g. 2025, 2026) unless followed by currency marker
+        trailing = text[match.end() : match.end() + 6].lower()
+        is_currency = any(sym in trailing for sym in ("₽", "руб", "rub"))
+        if (
+            not is_currency
+            and "." not in raw
+            and Decimal("2020") <= val <= Decimal("2035")
+        ):
+            continue
+        if val >= Decimal("1.00"):
+            return val
+    return None
 
 
 def _is_action_intent(text: str) -> bool:
-    low = text.lower()
-    triggers = (
-        "выстав",
-        "счет",
-        "счёт",
-        "ссылк",
-        "закрой разрыв",
-        "дожим",
-        "дожм",
-        "сбп",
-        "план",
-        "напомин",
-    )
-    return any(t in low for t in triggers)
+    return bool(_ACTION_INTENT_RE.search(text))
 
 
 async def run_treasurer_chat(
@@ -97,7 +109,7 @@ async def run_treasurer_chat(
 
     # Step 1: Deterministic Decimal finance engine
     t0 = time.perf_counter()
-    today = datetime.now(UTC).date()
+    today = datetime.now(ZoneInfo(tenant.timezone)).date()
     summary = compute_analytics_summary(
         db, tenant=tenant, from_date=today - timedelta(days=29), to_date=today
     )
@@ -273,6 +285,17 @@ async def run_treasurer_chat(
             )
         except Exception as exc:
             logger.warning("GigaChat chat call failed (%s); using deterministic response", exc)
+            trace.append(
+                ToolTraceStep(
+                    step=len(trace) + 1,
+                    tool=f"gigachat({llm_client.model})[fallback]",
+                    latency_ms=int((time.perf_counter() - t_llm) * 1000),
+                    summary=(
+                        f"GigaChat недоступен ({type(exc).__name__}); "
+                        "показан детерминированный расчёт"
+                    ),
+                )
+            )
 
     if not answer_text:
         gap_line = (

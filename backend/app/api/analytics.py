@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AppContainer, get_container, get_db, get_tenant_or_404
@@ -74,8 +75,19 @@ def get_analytics_summary(
     db: Session = Depends(get_db),
 ) -> AnalyticsSummary:
     """Return exact Decimal DDS, conversion, and GMV recovery KPIs."""
-    end = to_date or datetime.now(UTC).date()
+    end = to_date or datetime.now(ZoneInfo(tenant.timezone)).date()
     start = from_date or (end - timedelta(days=29))
+    if start > end:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": {
+                    "code": "INVALID_DATE_RANGE",
+                    "message": "Параметр from_date не может быть позже to_date.",
+                    "details": {"from_date": start.isoformat(), "to_date": end.isoformat()},
+                }
+            },
+        )
     return compute_analytics_summary(
         db, tenant=tenant, from_date=start, to_date=end, shift_share=shift_share
     )
@@ -120,41 +132,47 @@ def list_transactions(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Return paginated tenant payment ledger with DDS category and refunded totals."""
-    stmt = (
-        select(PaymentCache)
-        .where(PaymentCache.tenant_id == tenant.id)
-        .order_by(PaymentCache.created_at.desc())
-    )
+    base_stmt = select(PaymentCache).where(PaymentCache.tenant_id == tenant.id)
     if status:
-        stmt = stmt.where(PaymentCache.status == status)
+        base_stmt = base_stmt.where(PaymentCache.status == status)
     if dds_category_id is not None:
-        stmt = stmt.where(PaymentCache.dds_category_id == dds_category_id)
+        base_stmt = base_stmt.where(PaymentCache.dds_category_id == dds_category_id)
     if payment_method:
-        stmt = stmt.where(PaymentCache.payment_method == payment_method)
-
-    rows = list(db.scalars(stmt).all())
+        base_stmt = base_stmt.where(PaymentCache.payment_method == payment_method)
     if search and search.strip():
-        needle = search.strip().lower()
-        rows = [
-            p
-            for p in rows
-            if needle in (p.description or "").lower()
-            or needle in (p.counterparty_slug or "").lower()
-            or needle in f"{p.amount_value:.2f}"
-            or needle in p.id.lower()
-        ]
+        needle = f"%{search.strip()}%"
+        base_stmt = base_stmt.where(
+            or_(
+                PaymentCache.description.ilike(needle),
+                PaymentCache.counterparty_slug.ilike(needle),
+                PaymentCache.id.ilike(needle),
+            )
+        )
 
-    total = len(rows)
-    page_rows = rows[offset : offset + limit]
+    total = int(db.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0)
+    page_rows = list(
+        db.scalars(
+            base_stmt.order_by(PaymentCache.created_at.desc()).limit(limit).offset(offset)
+        ).all()
+    )
 
     cats = {
         c.id: c.name
         for c in db.scalars(select(DdsCategory).where(DdsCategory.tenant_id == tenant.id)).all()
     }
-    refunds = list(db.scalars(select(RefundCache).where(RefundCache.tenant_id == tenant.id)).all())
+    page_ids = [p.id for p in page_rows]
     refunded_by_pay: dict[str, Decimal] = {}
-    for r in refunds:
-        if r.status in ("succeeded", "pending"):
+    if page_ids:
+        refunds = list(
+            db.scalars(
+                select(RefundCache).where(
+                    RefundCache.tenant_id == tenant.id,
+                    RefundCache.payment_id.in_(page_ids),
+                    RefundCache.status.in_(("succeeded", "pending")),
+                )
+            ).all()
+        )
+        for r in refunds:
             prev = refunded_by_pay.get(r.payment_id, Decimal("0.00"))
             refunded_by_pay[r.payment_id] = q_money(prev + r.amount_value)
 
@@ -191,15 +209,18 @@ async def retag_payment(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     """1-click CFO DDS retag with permanent rule learning into tenant MemoryProvider."""
-    res = await retag_payment_and_memorize(
-        db,
-        tenant=tenant,
-        memory_provider=container.memory,
-        payment_id=payment_id,
-        dds_category_id=payload.dds_category_id,
-        apply_to_similar=payload.apply_to_similar,
-        counterparty_slug=payload.counterparty_slug,
-    )
+    try:
+        res = await retag_payment_and_memorize(
+            db,
+            tenant=tenant,
+            memory_provider=container.memory,
+            payment_id=payment_id,
+            dds_category_id=payload.dds_category_id,
+            apply_to_similar=payload.apply_to_similar,
+            counterparty_slug=payload.counterparty_slug,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return res.model_dump()
 
 

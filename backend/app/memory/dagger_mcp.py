@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 import shlex
 import shutil
 from pathlib import Path
@@ -25,13 +27,13 @@ def parse_dagger_neocortex_response(raw_text: str, *, default_domain: str) -> li
         return []
 
     marker = "TIER 3: NEOCORTEX KNOWLEDGE"
-    section = raw_text
-    if marker in raw_text:
-        section = raw_text.split(marker, 1)[1]
-        for stop in ("#### ", "### ", "---"):
-            idx = section.find(f"\n{stop}")
-            if idx != -1:
-                section = section[:idx]
+    if marker not in raw_text:
+        return []
+    section = raw_text.split(marker, 1)[1]
+    for stop in ("#### ", "### ", "---"):
+        idx = section.find(f"\n{stop}")
+        if idx != -1:
+            section = section[:idx]
 
     hits: list[MemoryHit] = []
     for line in section.splitlines():
@@ -49,8 +51,6 @@ def parse_dagger_neocortex_response(raw_text: str, *, default_domain: str) -> li
 class DaggerMcpMemoryProvider:
     """MemoryProvider talking to DAGGER Memory binary over MCP stdio, with SQLite fallback."""
 
-    backend_name: str = "dagger"
-
     def __init__(
         self,
         *,
@@ -58,11 +58,27 @@ class DaggerMcpMemoryProvider:
         args_str: str = "--mcp",
         license_path: str = "",
         fallback: SqliteFtsMemoryProvider,
+        timeout_seconds: float = 15.0,
     ) -> None:
         self._binary_path = Path(binary_path) if binary_path else None
-        self._args = shlex.split(args_str) if args_str else ["--mcp"]
+        self._args = (
+            shlex.split(args_str, posix=(os.name != "nt")) if args_str else ["--mcp"]
+        )
         self._license_path = Path(license_path) if license_path else None
         self._fallback = fallback
+        self._timeout = timeout_seconds
+        self._ws_locks: dict[str, asyncio.Lock] = {}
+
+    @property
+    def backend_name(self) -> str:
+        return "dagger" if self._is_available() else "sqlite"
+
+    def _get_lock(self, key: str) -> asyncio.Lock:
+        lock = self._ws_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._ws_locks[key] = lock
+        return lock
 
     def _is_available(self) -> bool:
         return self._binary_path is not None and self._binary_path.is_file()
@@ -91,8 +107,10 @@ class DaggerMcpMemoryProvider:
     async def _call_dagger(self, tool_name: str, arguments: dict[str, Any]) -> str | None:
         if not self._is_available() or self._binary_path is None:
             return None
+        ws_key = str(arguments.get("workspace_path", "default"))
         params = StdioServerParameters(command=str(self._binary_path), args=self._args)
-        try:
+
+        async def _invoke() -> str | None:
             async with (
                 stdio_client(params) as (read, write),
                 ClientSession(read, write) as session,
@@ -108,6 +126,10 @@ class DaggerMcpMemoryProvider:
                     if txt:
                         texts.append(str(txt))
                 return "\n".join(texts)
+
+        try:
+            async with self._get_lock(ws_key):
+                return await asyncio.wait_for(_invoke(), timeout=self._timeout)
         except Exception as exc:
             logger.warning(
                 "DAGGER stdio call %s failed (%s), using SQLite fallback", tool_name, exc
@@ -127,9 +149,10 @@ class DaggerMcpMemoryProvider:
     ) -> list[MemoryHit]:
         if self._is_available():
             ws = self._ensure_tenant_workspace(tenant_workspace)
+            effective_top_k = max(top_k, 100) if mode == "audit" else top_k
             args: dict[str, Any] = {
                 "query": query,
-                "top_k": top_k,
+                "top_k": effective_top_k,
                 "token_budget": token_budget,
                 "mode": mode,
                 "workspace_path": str(ws),
@@ -141,8 +164,7 @@ class DaggerMcpMemoryProvider:
             raw = await self._call_dagger("dagger_query", args)
             if raw is not None:
                 parsed = parse_dagger_neocortex_response(raw, default_domain=domain or "General")
-                if parsed:
-                    return parsed[:top_k]
+                return parsed if mode == "audit" else parsed[:top_k]
         return await self._fallback.query(
             tenant_workspace=tenant_workspace,
             query=query,

@@ -25,7 +25,8 @@ class MemoryHit(BaseModel):
 class MemoryProvider(Protocol):
     """Port interface implemented by DAGGER Memory MCP and SQLite FTS5 fallback."""
 
-    backend_name: str
+    @property
+    def backend_name(self) -> str: ...
 
     async def query(
         self,

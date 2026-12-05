@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import (
     AppContainer,
@@ -39,6 +42,7 @@ from app.services.cash_guard_worker import (
 from app.services.sync_service import record_audit_log
 
 router = APIRouter(prefix="/api/v1", tags=["actions"])
+logger = logging.getLogger(__name__)
 
 
 class GeneratePlanRequest(BaseModel):
@@ -77,6 +81,7 @@ def list_action_plans(
     plans = list(
         db.scalars(
             select(ActionPlan)
+            .options(selectinload(ActionPlan.items))
             .where(ActionPlan.tenant_id == tenant.id)
             .order_by(ActionPlan.created_at.desc())
             .limit(limit)
@@ -138,6 +143,20 @@ def edit_action_item(
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Action item not found")
+    if item.execution_status != "queued":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": {
+                    "code": "ACTION_ITEM_NOT_EDITABLE",
+                    "message": (
+                        f"Пункт #{item.id} в статусе '{item.execution_status}' "
+                        "нельзя редактировать после запуска."
+                    ),
+                    "details": {"item_id": item.id, "execution_status": item.execution_status},
+                }
+            },
+        )
 
     if payload.discount_pct is not None:
         final_amt, cart = _compute_discounted_cart(
@@ -146,6 +165,7 @@ def edit_action_item(
             discount_pct=payload.discount_pct,
             currency=tenant.currency,
         )
+        PolicyGuard.validate_amount_bounds(final_amt, tenant=tenant)
         PolicyGuard.validate_discount(
             original_amount=item.original_amount,
             final_amount=final_amt,
@@ -160,6 +180,20 @@ def edit_action_item(
         item.selected = payload.selected
     if payload.expires_hours is not None:
         item.expires_hours = payload.expires_hours
+
+    if payload.discount_pct is not None or payload.expires_hours is not None:
+        if item.discount_pct == Decimal("0.00"):
+            item.message_draft = (
+                f"Здравствуйте! Направляем ссылку на оплату {item.final_amount:.2f} "
+                f"{tenant.currency} ({item.description}). "
+                f"Срок действия ссылки — {item.expires_hours} ч."
+            )
+        else:
+            item.message_draft = (
+                f"Здравствуйте! При оплате в течение {item.expires_hours} часов действует "
+                f"скидка {item.discount_pct:.0f}%: итого к оплате {item.final_amount:.2f} "
+                f"{tenant.currency} вместо {item.original_amount:.2f} {tenant.currency}."
+            )
 
     plan = db.get(ActionPlan, plan_id)
     if plan is not None:
@@ -241,6 +275,11 @@ async def recover_canceled_payment_sbp(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     """1-click Payment Recovery HITL: issue an alternative SBP link for a declined card payment."""
+    PolicyGuard.validate_hitl_approval(
+        tenant=tenant,
+        confirm=payload.confirm,
+        verified_operator=verified_operator,
+    )
     payment = db.get(PaymentCache, (tenant.id, payload.source_payment_id))
     if payment is None or payment.status != "canceled":
         raise HTTPException(status_code=404, detail="Canceled source payment not found")
@@ -306,6 +345,7 @@ async def recover_canceled_payment_sbp(
         "mcp_object_id": first.get("mcp_object_id"),
         "payment_link": first.get("payment_link"),
         "execution_status": first.get("execution_status"),
+        "error_message": first.get("error_message"),
         "rescued_gmv_target_rub": f"{payment.amount_value:.2f}",
         "dedup_ok": first.get("execution_status") == "created",
     }
@@ -330,13 +370,46 @@ def list_invoices(
 
 
 @router.post("/tenants/{tenant_id}/invoices/{invoice_id}/deliver")
-def deliver_invoice_link(
+async def deliver_invoice_link(
     invoice_id: str,
     payload: DeliverInvoiceRequest,
     tenant: Tenant = Depends(get_tenant_or_404),
     db: Session = Depends(get_db),
+    container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
-    """1-click delivery of payment link to customer via Telegram/Email (audited fallback)."""
+    """1-click delivery of payment link to customer via Telegram Bot or audited demo fallback."""
+    inv = db.get(InvoiceCache, (tenant.id, invoice_id))
+    pay = db.get(PaymentCache, (tenant.id, invoice_id)) if inv is None else None
+    if inv is None and pay is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "error": {
+                    "code": "INVOICE_NOT_FOUND",
+                    "message": f"Счёт или платёж '{invoice_id}' не найден для текущего клиента.",
+                    "details": {"invoice_id": invoice_id},
+                }
+            },
+        )
+
+    started = time.perf_counter()
+    delivery_mode = "audit_logged_demo"
+    tg_token = container.settings.telegram_bot_token.strip()
+    if payload.channel == "telegram" and tg_token:
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                tg_resp = await client.post(
+                    f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                    json={"chat_id": payload.target.strip(), "text": payload.message_text},
+                )
+            if tg_resp.status_code < 400:
+                delivery_mode = "telegram_bot_api"
+            else:
+                logger.warning("Telegram Bot API returned HTTP %d", tg_resp.status_code)
+        except httpx.HTTPError as exc:
+            logger.warning("Telegram Bot API delivery failed (%s); falling back to audit log", exc)
+
+    elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
     record_audit_log(
         db,
         tenant_id=tenant.id,
@@ -347,13 +420,14 @@ def deliver_invoice_link(
             "channel": payload.channel,
             "target_masked": payload.target[:3] + "***",
         },
-        response_summary={"delivered": True, "mode": "demo_audit_dispatch"},
+        response_summary={"delivered": True, "mode": delivery_mode},
         is_error=False,
-        duration_ms=12,
+        duration_ms=elapsed_ms,
     )
     db.commit()
     return {
         "delivered": True,
+        "delivery_mode": delivery_mode,
         "invoice_id": invoice_id,
         "channel": payload.channel,
         "delivered_at": utc_now().isoformat(),

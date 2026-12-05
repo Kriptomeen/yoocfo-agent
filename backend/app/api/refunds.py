@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +29,7 @@ from app.services.sync_service import record_audit_log
 from app.yookassa_rest.refunds_client import YooKassaRestError, YooKassaRestRefundClient
 
 router = APIRouter(prefix="/api/v1", tags=["refunds"])
+logger = logging.getLogger(__name__)
 
 
 class RefundRequestPayload(BaseModel):
@@ -42,6 +44,7 @@ class RefundRequestPayload(BaseModel):
 @router.post("/tenants/{tenant_id}/refund-requests")
 async def process_refund_request(
     payload: RefundRequestPayload,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     tenant: Tenant = Depends(get_tenant_or_404),
     verified_operator: str | None = Depends(get_verified_operator),
     db: Session = Depends(get_db),
@@ -61,6 +64,8 @@ async def process_refund_request(
         paid_amount = q_money(Decimal(str(amt_obj.get("value", "0.00"))))
         currency = str(amt_obj.get("currency", tenant.currency))[:3]
     except YooKassaMcpError as exc:
+        if payload.execute_now and not exc.is_forbidden:
+            raise
         if cached_pay is None:
             raise HTTPException(
                 status_code=404, detail="Payment not found in YooKassa or cache"
@@ -84,7 +89,9 @@ async def process_refund_request(
             if isinstance(item, dict) and item.get("status") in ("succeeded", "pending"):
                 a = item.get("amount") or {}
                 already_refunded = q_money(already_refunded + Decimal(str(a.get("value", "0.00"))))
-    except YooKassaMcpError:
+    except YooKassaMcpError as exc:
+        if payload.execute_now and not exc.is_forbidden:
+            raise
         cached_refs = list(
             db.scalars(
                 select(RefundCache).where(
@@ -161,7 +168,7 @@ async def process_refund_request(
         else None
     )
 
-    idem_key = str(uuid4())
+    idem_key = (idempotency_key or "").strip()[:64] or str(uuid4())
     channel = "mcp"
     refund_resp: dict[str, Any]
     try:
@@ -225,7 +232,8 @@ async def process_refund_request(
             rec_items = rec_res.get("items", [])
             if isinstance(rec_items, list) and rec_items:
                 receipt_status = str(rec_items[0].get("status", "pending"))
-        except YooKassaMcpError:
+        except YooKassaMcpError as exc:
+            logger.warning("Failed to fetch refund receipt for %s: %s", refund_id, exc)
             receipt_status = None
 
     if refund_id:

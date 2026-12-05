@@ -106,6 +106,37 @@ async def execute_action_plan_hitl(
         verified_operator=verified_operator,
     )
 
+    items = list(
+        db.scalars(
+            select(ActionItem)
+            .where(ActionItem.plan_id == plan.id, ActionItem.tenant_id == tenant.id)
+            .order_by(ActionItem.id.asc())
+        ).all()
+    )
+
+    # Idempotent early return if plan is already executed/closed and no queued items remain
+    has_queued = any(it.selected and it.execution_status == "queued" for it in items)
+    if plan.status in ("executed", "closed") and not has_queued:
+        return {
+            "plan_id": plan.id,
+            "plan_status": plan.status,
+            "approved_by": plan.approved_by,
+            "executed_count": 0,
+            "failed_count": 0,
+            "items": [
+                {
+                    "id": it.id,
+                    "counterparty_slug": it.counterparty_slug,
+                    "action_kind": it.action_kind,
+                    "mcp_object_id": it.mcp_object_id,
+                    "payment_link": it.payment_link,
+                    "execution_status": it.execution_status,
+                    "error_message": it.error_message,
+                }
+                for it in items
+            ],
+        }
+
     plan.approved_by = verified_operator or "auto_policy_disabled"
     plan.approved_at = utc_now()
     plan.status = "approved"
@@ -114,14 +145,6 @@ async def execute_action_plan_hitl(
     executed_count = 0
     failed_count = 0
     item_results: list[dict[str, Any]] = []
-
-    items = list(
-        db.scalars(
-            select(ActionItem)
-            .where(ActionItem.plan_id == plan.id, ActionItem.tenant_id == tenant.id)
-            .order_by(ActionItem.id.asc())
-        ).all()
-    )
 
     for item in items:
         if not item.selected:
@@ -191,9 +214,10 @@ async def execute_action_plan_hitl(
                 else None
             )
 
-            expires_dt = utc_now() + timedelta(hours=item.expires_hours)
+            now_ts = utc_now()
+            expires_dt = now_ts + timedelta(hours=item.expires_hours)
             if item.action_kind == "create_invoice":
-                PolicyGuard.validate_expires_at(expires_dt)
+                PolicyGuard.validate_expires_at(expires_dt, now=now_ts)
                 cart = item.cart_json or [
                     {
                         "description": clean_desc,
@@ -213,7 +237,11 @@ async def execute_action_plan_hitl(
                         description=clean_desc,
                         receipt=receipt,
                     )
-                    obj_id = str(inv_resp.get("id", ""))
+                    obj_id = str(inv_resp.get("id", "")).strip()
+                    if not obj_id:
+                        raise YooKassaMcpError(
+                            "YooKassa MCP create_invoice returned empty object id."
+                        )
                     link = str(inv_resp.get("url") or inv_resp.get("confirmation_url") or "")
                     item.mcp_object_id = obj_id
                     item.payment_link = link
@@ -247,7 +275,11 @@ async def execute_action_plan_hitl(
                         description=clean_desc,
                         receipt=receipt,
                     )
-                    obj_id = str(pay_resp.get("id", ""))
+                    obj_id = str(pay_resp.get("id", "")).strip()
+                    if not obj_id:
+                        raise YooKassaMcpError(
+                            "YooKassa MCP create_payment fallback returned empty object id."
+                        ) from exc
                     link = str(pay_resp.get("confirmation_url") or pay_resp.get("url") or "")
                     item.action_kind = "create_payment"
                     item.mcp_object_id = obj_id
@@ -275,7 +307,11 @@ async def execute_action_plan_hitl(
                     description=clean_desc,
                     receipt=receipt,
                 )
-                obj_id = str(pay_resp.get("id", ""))
+                obj_id = str(pay_resp.get("id", "")).strip()
+                if not obj_id:
+                    raise YooKassaMcpError(
+                        "YooKassa MCP create_payment returned empty object id."
+                    )
                 link = str(pay_resp.get("confirmation_url") or pay_resp.get("url") or "")
                 item.mcp_object_id = obj_id
                 item.payment_link = link
@@ -299,8 +335,18 @@ async def execute_action_plan_hitl(
             executed_count += 1
             db.commit()
         except (PolicyViolationError, YooKassaMcpError, ValueError) as exc:
+            db.rollback()
+            item = db.get(ActionItem, item.id) or item
             item.execution_status = "failed"
             item.error_message = str(exc)[:500]
+            failed_count += 1
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 — never leave item stuck in 'executing'
+            logger.exception("Unexpected error executing ActionItem %s", item.id)
+            db.rollback()
+            item = db.get(ActionItem, item.id) or item
+            item.execution_status = "failed"
+            item.error_message = f"Unexpected execution error: {exc}"[:500]
             failed_count += 1
             db.commit()
 
@@ -320,6 +366,8 @@ async def execute_action_plan_hitl(
         plan.status = "executed"
     elif executed_count > 0:
         plan.status = "partially_executed"
+    elif failed_count > 0:
+        plan.status = "failed"
     db.commit()
 
     if executed_count > 0:
@@ -403,14 +451,51 @@ async def verify_action_plan_payments(
             newly_paid += 1
             recovered = q_money(recovered + item.final_amount)
 
+            # Closed-loop: ensure realized succeeded PaymentCache exists with source_action_item_id
+            # so cashflow B_0 and rescued_gmv_rub immediately reflect the paid invoice/link!
+            realized_pid = linked_pid or (
+                obj_id if item.action_kind != "create_invoice" else f"inv_pay_{obj_id}"
+            )
+            existing_pay = db.get(PaymentCache, (tenant.id, realized_pid))
+            now_verified = utc_now()
+            if existing_pay is None:
+                db.add(
+                    PaymentCache(
+                        tenant_id=tenant.id,
+                        id=realized_pid,
+                        status="succeeded",
+                        amount_value=item.final_amount,
+                        amount_currency=tenant.currency,
+                        description=item.description,
+                        payment_method="sbp"
+                        if item.candidate_source == "canceled_payment"
+                        else "invoice",
+                        confirmation_url=item.payment_link,
+                        counterparty_slug=item.counterparty_slug,
+                        source_action_item_id=item.id,
+                        created_at=now_verified,
+                        synced_at=now_verified,
+                    )
+                )
+            else:
+                existing_pay.status = "succeeded"
+                existing_pay.amount_value = item.final_amount
+                if existing_pay.source_action_item_id is None:
+                    existing_pay.source_action_item_id = item.id
+                if not existing_pay.counterparty_slug:
+                    existing_pay.counterparty_slug = item.counterparty_slug
+                existing_pay.synced_at = now_verified
+
             if linked_pid:
                 try:
                     rec_data = await mcp_client.get_receipts(payment_id=linked_pid, limit=5)
                     rec_items = rec_data.get("items", [])
                     if isinstance(rec_items, list) and rec_items:
                         receipt_statuses[obj_id] = str(rec_items[0].get("status", "pending"))
-                except YooKassaMcpError:
-                    pass
+                except YooKassaMcpError as exc:
+                    logger.warning(
+                        "Failed to fetch 54-FZ receipts for payment %s: %s", linked_pid, exc
+                    )
 
             fact = (
                 f"Контрагент {item.counterparty_slug} оплатил ссылку на "

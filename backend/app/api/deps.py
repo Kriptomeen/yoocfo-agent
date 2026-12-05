@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 from collections.abc import Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.engine import Engine
@@ -32,6 +35,9 @@ class AppContainer:
     session_factory: sessionmaker[Session]
     vault: SecretVault
     memory: MemoryProvider
+    _llm_clients: dict[tuple[str, str, str, str], GigaChatClient] = field(
+        default_factory=dict, repr=False
+    )
 
     def build_mcp_client(self, db: Session, tenant: Tenant) -> YooKassaMcpClient:
         """Instantiate an audited YooKassaMcpClient for the given tenant."""
@@ -40,6 +46,7 @@ class AppContainer:
             mcp_url=tenant.mcp_url,
             mcp_token=token,
             gateway_id=tenant.gateway_id,
+            allowed_hosts=self.settings.allowed_mcp_hosts_set,
             audit_callback=lambda m, req, res, err, ms: record_audit_log(
                 db,
                 tenant_id=tenant.id,
@@ -53,7 +60,7 @@ class AppContainer:
         )
 
     def build_llm_client(self, tenant: Tenant | None = None) -> GigaChatClient:
-        """Instantiate GigaChatClient using tenant BYOK or global pool credentials."""
+        """Return cached GigaChatClient so 29-min OAuth token cache is preserved across requests."""
         s = self.settings
         auth_key = s.gigachat_auth_key
         base_url = s.gigachat_base_url
@@ -68,7 +75,11 @@ class AppContainer:
             base_url = tenant.gigachat_base_url
             model = tenant.gigachat_model
             scope = tenant.gigachat_scope
-        return GigaChatClient(
+        cache_key = (auth_key, base_url, model, scope)
+        cached = self._llm_clients.get(cache_key)
+        if cached is not None:
+            return cached
+        client = GigaChatClient(
             auth_key=auth_key,
             base_url=base_url,
             auth_url=s.gigachat_auth_url,
@@ -76,16 +87,47 @@ class AppContainer:
             scope=scope,
             ssl_verify=s.gigachat_ssl_verify,
             ca_bundle=s.gigachat_ca_bundle,
+            allowed_hosts=s.allowed_gigachat_hosts_set,
         )
+        self._llm_clients[cache_key] = client
+        return client
+
+
+def _resolve_encryption_key(cfg: Settings) -> str:
+    """Use configured key, fail fast in production if missing, or persist local dev key."""
+    if cfg.app_encryption_key.strip():
+        return cfg.app_encryption_key.strip()
+    if cfg.app_env.lower() == "production":
+        raise RuntimeError(
+            "APP_ENCRYPTION_KEY must be explicitly configured when APP_ENV=production."
+        )
+    key_file: Path = cfg.data_dir / ".fernet.key"
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    if key_file.is_file():
+        existing = key_file.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    generated = generate_fernet_key()
+    key_file.write_text(generated, encoding="utf-8")
+    with contextlib.suppress(OSError):
+        os.chmod(key_file, 0o600)
+    return generated
 
 
 def build_container(settings: Settings | None = None) -> AppContainer:
     """Construct runtime AppContainer and ensure database tables exist."""
     cfg = settings or get_settings()
+    if (
+        cfg.app_env.lower() == "production"
+        and cfg.operator_session_secret == "dev-insecure-change-me"
+    ):
+        raise RuntimeError(
+            "OPERATOR_SESSION_SECRET must not use the default dev value in production."
+        )
     engine = create_db_engine(cfg.database_url)
     init_db(engine)
     factory = make_session_factory(engine)
-    enc_key = cfg.app_encryption_key or generate_fernet_key()
+    enc_key = _resolve_encryption_key(cfg)
     vault = SecretVault(enc_key)
     memory = create_memory_provider(cfg, factory)
     return AppContainer(

@@ -128,10 +128,11 @@ async def classify_untagged_payments(
         # Stage 2: Direct match against memorized CFO rules in MemoryProvider
         matched_mem_cat: DdsCategory | None = None
         if p.normalized_desc:
+            quoted_pattern = f"'{p.normalized_desc}'"
             for rule in memory_rule_texts:
-                if p.normalized_desc in rule.lower():
+                if quoted_pattern in rule.lower():
                     for code, c_obj in cat_by_code.items():
-                        if f"code={code}" in rule or f"'{code}'" in rule or f" {code}" in rule:
+                        if f"(code={code})" in rule or f"code={code}" in rule:
                             matched_mem_cat = c_obj
                             break
                 if matched_mem_cat is not None:
@@ -146,45 +147,48 @@ async def classify_untagged_payments(
 
         pending_for_llm.append(p)
 
-    # Stage 3: Batch LLM classification via GigaChat (with 152-FZ PII masking & XML isolation)
+    # Stage 3: Chunked batch LLM classification via GigaChat (batches of 25)
     still_untagged: list[PaymentCache] = []
     if pending_for_llm and run_llm and llm_client is not None and llm_client.is_configured:
         cat_specs = [
             {"code": c.code, "name": c.name, "keywords": c.keywords_hint or ""}
             for c in categories
         ]
-        batch_input = [
-            {
-                "payment_id": p.id,
-                "amount": f"{p.amount_value:.2f}",
-                "description": p.description or "",
-            }
-            for p in pending_for_llm[:25]
-        ]
-        messages = build_dds_classifier_messages(
-            categories=cat_specs,
-            memory_rules=memory_rule_texts,
-            payments=batch_input,
-        )
-        try:
-            batch_res = await llm_client.complete_json(messages, DDSClassificationBatch)
-            by_id = {item.payment_id: item for item in batch_res.items}
-            for p in pending_for_llm:
-                advice = by_id.get(p.id)
-                if advice and advice.dds_code in cat_by_code:
-                    p.dds_category_id = cat_by_code[advice.dds_code].id
-                    p.counterparty_slug = p.counterparty_slug or _slugify_counterparty(
-                        advice.counterparty_slug
-                    )
-                    p.classification_confidence = Decimal(f"{advice.confidence:.3f}")
-                    p.classified_by = "llm_memory"
-                    stats.llm_classified += 1
-                    stats.newly_classified += 1
-                else:
-                    still_untagged.append(p)
-        except Exception as exc:
-            logger.warning("LLM DDS classification failed (%s); falling back to keywords", exc)
-            still_untagged = pending_for_llm
+        batch_size = 25
+        for start_idx in range(0, len(pending_for_llm), batch_size):
+            chunk = pending_for_llm[start_idx : start_idx + batch_size]
+            batch_input = [
+                {
+                    "payment_id": p.id,
+                    "amount": f"{p.amount_value:.2f}",
+                    "description": p.description or "",
+                }
+                for p in chunk
+            ]
+            messages = build_dds_classifier_messages(
+                categories=cat_specs,
+                memory_rules=memory_rule_texts,
+                payments=batch_input,
+            )
+            try:
+                batch_res = await llm_client.complete_json(messages, DDSClassificationBatch)
+                by_id = {item.payment_id: item for item in batch_res.items}
+                for p in chunk:
+                    advice = by_id.get(p.id)
+                    if advice and advice.dds_code in cat_by_code:
+                        p.dds_category_id = cat_by_code[advice.dds_code].id
+                        p.counterparty_slug = p.counterparty_slug or _slugify_counterparty(
+                            advice.counterparty_slug
+                        )
+                        p.classification_confidence = Decimal(f"{advice.confidence:.3f}")
+                        p.classified_by = "llm_memory"
+                        stats.llm_classified += 1
+                        stats.newly_classified += 1
+                    else:
+                        still_untagged.append(p)
+            except Exception as exc:
+                logger.warning("LLM DDS classification chunk failed (%s); falling back", exc)
+                still_untagged.extend(chunk)
     else:
         still_untagged = pending_for_llm
 
